@@ -10,17 +10,19 @@ h1,h2,.part b{font-family:Georgia,serif;font-weight:400}h1{margin:0;font-size:2r
 .sub{text-align:center;color:#a1a1aa;margin:4px 0 20px}
 #body{display:flex;flex-direction:column;align-items:center;gap:10px}
 .row{display:flex;gap:10px;width:100%;justify-content:center}
-button,input,textarea{font:inherit;border-radius:12px;border:1px solid #27272a;background:#111114;color:inherit;padding:10px 12px}
+button,input,textarea,select{font:inherit;border-radius:12px;border:1px solid #27272a;background:#111114;color:inherit;padding:10px 12px}
 button{cursor:pointer}
 .part{width:48%;opacity:.5}.part b{display:block;font-size:1.05rem}.part small{color:#a1a1aa}
 .part.awake{opacity:1;border-color:#ffd36b;background:#14130e;box-shadow:0 0 20px #ffd36b33}
 .head{border-radius:50%;width:150px;height:150px}.legs,.ground{width:70%}.ground{width:100%}
 input,textarea{width:100%;margin:6px 0}
 li{list-style:none;border-bottom:1px solid #27272a;padding:10px 0}ul{padding:0}
-li button{margin:6px 6px 0 0;padding:6px 10px}
+li button,li select{margin:6px 6px 0 0;padding:6px 10px}
 .gold{background:#ffd36b;color:#09090b;border:0;font-weight:600}
 .tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:20px}
 .muted{color:#a1a1aa;font-size:.9rem}
+.reply{background:#111114;border:1px solid #27272a;border-radius:12px;padding:12px;margin-top:10px;white-space:pre-wrap}
+.sendbox{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px;padding:8px;background:#111114;border:1px solid #27272a;border-radius:12px}
 </style></head><body><main id="app"></main>
 <script>
 const L={illuminum:["Illuminum","Brain · Workshop"],zalim:["Zalim","Face · Studio"],records:["Light Records","Voice · Booth"],fin:["Light Fin","Heart · Treasury"],maison:["Maison Lumière","Dressing · Wardrobe"],travel:["Travel Light","Legs · Map"],legal:["Legal Light","Ground · Vault"]};
@@ -29,6 +31,7 @@ try{S=JSON.parse(localStorage.getItem("navior"))||S}catch(e){}
 const room=k=>S[k]=Object.assign({awake:false,goal:"",tasks:[],ideas:[]},S[k]);
 Object.keys(L).forEach(room);
 const app=document.getElementById("app");
+const get=n=>{try{return localStorage.getItem(n)||""}catch(e){return""}};
 function save(){try{localStorage.setItem("navior",JSON.stringify(S))}catch(e){alert("Could not save on this phone")}}
 function el(t,text,cls,fn){const e=document.createElement(t);if(text!==undefined&&text!==null)e.textContent=text;if(cls)e.className=cls;if(fn)e.onclick=fn;return e}
 
@@ -53,7 +56,7 @@ function backupBox(){
       }catch(err){status.textContent="Import failed: "+err.message}
     });
     wrap.append(box,apply);
-  },);
+  });
   wrap.append(exp,imp,status);
   return wrap;
 }
@@ -70,7 +73,7 @@ function home(){
     });
     b.append(row);
   });
-  app.append(b,backupBox());designer();
+  app.append(b,backupBox());assistant();
 }
 
 function field(ph,fn){
@@ -93,6 +96,24 @@ function open(k){
     if(t.state=="todo")li.append(el("button","Send for approval","",()=>{t.state="review";redo()}));
     if(t.state=="review")li.append(el("button","Approve","gold",()=>{t.state="done";redo()}),el("button","Send back","",()=>{t.state="todo";redo()}));
     if(t.state=="done")li.append(el("button","Reopen","",()=>{t.state="todo";redo()}));
+    li.append(el("button","Send to","",()=>{
+      if(li.querySelector(".sendbox"))return;
+      const box=el("div","","sendbox");
+      const sel=el("select");
+      Object.keys(L).filter(rk=>rk!==k).forEach(rk=>{
+        const opt=el("option",L[rk][0]);opt.value=rk;sel.append(opt);
+      });
+      const go=el("button","Move","gold",()=>{
+        const target=sel.value;
+        const [moved]=s.tasks.splice(i,1);
+        if(moved.state=="suggest")moved.state="todo";
+        S[target].tasks.push(moved);
+        redo();
+      });
+      const cancel=el("button","Cancel","",()=>box.remove());
+      box.append(sel,go,cancel);
+      li.append(box);
+    }));
     li.append(el("button",t.state=="suggest"?"Reject":"Delete","",()=>{s.tasks.splice(i,1);redo()}));
     u.append(li);
   });
@@ -101,21 +122,22 @@ function open(k){
 }
 
 function brain(s,redo){
-  let key="";try{key=localStorage.getItem("navior-key")||""}catch(e){}
+  const key=get("navior-key");
   app.append(el("h2","Brain"));
   if(!key){
-    const i=el("input");i.type="password";i.placeholder="Paste your new Groq key";
-    app.append(i,el("button","Save key on this phone","",()=>{const v=i.value.trim();if(v){localStorage.setItem("navior-key",v);redo()}}));return;
+    const i=el("input");i.type="password";i.placeholder="Paste your Groq key (gsk_...)";
+    app.append(i,el("button","Save key on this phone","gold",()=>{const v=i.value.trim();if(v){localStorage.setItem("navior-key",v);redo()}}));return;
   }
   const msg=el("p");
   const go=el("button","Make tasks","gold",async()=>{
     if(!s.goal){msg.textContent="Set a goal first.";return}
     go.disabled=true;msg.textContent="Thinking…";
+    const world=Object.keys(L).map(rk=>`${L[rk][0]} (${L[rk][1]}) [${S[rk].awake?"awake":"asleep"}]: goal="${S[rk].goal||"none"}", tasks=${S[rk].tasks.map(t=>t.text).join("; ")||"none"}`).join("\n");
     try{
       const r=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+key},
       body:JSON.stringify({model:"openai/gpt-oss-120b",messages:[
-        {role:"system",content:"You are Illuminum, the brain of NaviOr, run by one student in Zambia on a phone with little money. Give exactly 3 small tasks toward the goal, each doable in under a day. Do not repeat existing tasks. Reply only with a JSON array of 3 strings."},
-        {role:"user",content:"Goal: "+s.goal+"\nExisting tasks: "+s.tasks.map(t=>t.text).join("; ")}
+        {role:"system",content:"You are Illuminum, the AI & software engineering brain of NaviOr—a 7-division company in Zambia (Illuminum=AI/tech, Light Records=music/social bots, Zalim=video/media, Light Fin=finance/LuSE tools, Maison Lumière=fashion, Travel Light=events/real estate, Legal Light=IP/contracts) built by one student with Python, GitHub Pages, Supabase, Buffer, and a phone. Suggest 3 concrete, actionable software, automation, or system-building tasks that directly build NaviOr products, bots, or infrastructure. NEVER suggest Bible research, academic paper summaries, or generic theology scripts. Do not repeat existing tasks. Reply ONLY with a JSON array of 3 strings."},
+        {role:"user",content:"Illuminum Goal: "+s.goal+"\n\nFull NaviOr State:\n"+world}
       ]})});
       const raw=await r.text();if(!r.ok)throw Error(r.status+" "+raw.slice(0,200));
       const c=JSON.parse(raw).choices[0].message.content;
@@ -130,32 +152,38 @@ function brain(s,redo){
   app.append(go,el("button","Remove key","",()=>{localStorage.removeItem("navior-key");redo()}),msg);
 }
 
-const get=n=>{try{return localStorage.getItem(n)||""}catch(e){return""}};
-const look=document.head.appendChild(el("style"));look.textContent=get("navior-css");
-const undo=el("button","Undo look","",()=>{const old=get("navior-css-prev");localStorage.setItem("navior-css",old);look.textContent=old;undo.remove()});
-undo.style.cssText="all:revert!important;position:fixed!important;right:12px!important;bottom:12px!important;z-index:2147483647!important;padding:12px!important;display:block!important;visibility:visible!important;opacity:1!important";
-if(get("navior-css-prev"))document.documentElement.append(undo);
-
-function designer(){
-  app.append(el("h2","Designer"));const key=get("navior-key");
-  if(!key){app.append(el("p","Save your Groq key in Illuminum first."));return}
-  const i=el("input"),msg=el("p");i.placeholder="Describe the look you want";
-  const go=el("button","Change the look","gold",async()=>{
-    if(!i.value.trim())return;go.disabled=true;msg.textContent="Designing…";
+function assistant(){
+  app.append(el("h2","NaviOr Assistant"));
+  const key=get("navior-key");
+  if(!key){
+    app.append(
+      el("p","Save your Groq API key inside Illuminum first to activate the assistant.","muted"),
+      el("button","Open Illuminum to add key","gold",()=>{history.pushState({room:"illuminum"},"");open("illuminum")})
+    );
+    return;
+  }
+  const i=el("textarea"),out=el("div");
+  i.rows=2;i.placeholder="Ask NaviOr Assistant anything about your rooms, goals, or next move...";
+  const go=el("button","Ask Assistant","gold",async()=>{
+    const q=i.value.trim();if(!q)return;
+    go.disabled=true;out.className="muted";out.textContent="Thinking…";
+    const summary=Object.keys(L).map(k=>{
+      const s=S[k];
+      return `${L[k][0]} (${L[k][1]}) [${s.awake?"AWAKE":"ASLEEP"}]: Goal="${s.goal||"none"}", Tasks=${JSON.stringify(s.tasks)}, Ideas=${JSON.stringify(s.ideas)}`;
+    }).join("\n");
     try{
       const r=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+key},
       body:JSON.stringify({model:"openai/gpt-oss-120b",messages:[
-        {role:"system",content:"You design the look of a phone app. Reply only with CSS, no explanation. Elements: body, h1, p.sub, #body, .row, button.part, .part.head, .part.legs, .part.ground, .part.awake, .part b, .part small, h2, li, input, button, button.gold. Keep text readable and every control visible. No @import, no url(). Return the complete custom CSS: keep the current rules unless asked to change them."},
-        {role:"user",content:"Current custom CSS:\n"+get("navior-css")+"\nChange: "+i.value}
+        {role:"system",content:"You are NaviOr Assistant, the strategic overseer for Matinda's 7-division ecosystem (NaviOr) in Kitwe, Zambia. Be direct, practical, concise, and grounded in real execution with low budget. No walls of text."},
+        {role:"user",content:"Current NaviOr Body State:\n"+summary+"\n\nQuestion: "+q}
       ]})});
       const raw=await r.text();if(!r.ok)throw Error(r.status+" "+raw.slice(0,200));
-      const css=JSON.parse(raw).choices[0].message.content.replace(/```(css)?/g,"").replace(/@import[^;]*;|url\([^)]*\)/gi,"").trim();
-      if(!css.includes("{"))throw Error("no design came back");
-      localStorage.setItem("navior-css-prev",get("navior-css"));localStorage.setItem("navior-css",css);look.textContent=css;
-      document.documentElement.append(undo);msg.textContent="Done.";
-    }catch(e){msg.textContent="The designer could not answer: "+e.message}go.disabled=false;
+      const reply=JSON.parse(raw).choices[0].message.content.trim();
+      out.className="reply";out.textContent=reply;
+    }catch(e){out.className="muted";out.textContent="Assistant error: "+e.message}
+    go.disabled=false;
   });
-  app.append(i,go,el("button","Original look","",()=>{localStorage.removeItem("navior-css");localStorage.removeItem("navior-css-prev");look.textContent="";undo.remove()}),msg);
+  app.append(i,go,out);
 }
 
 window.onpopstate=e=>e.state&&e.state.room?open(e.state.room):home();
