@@ -253,4 +253,276 @@ function backupBox(){
             for(const t of S[rk].tasks)await upsertTask(rk,t);
           }
         }
-        
+        home();
+      }catch(err){status.textContent="Import failed: "+err.message}
+    });
+    wrap.append(box,apply);
+  });
+  wrap.append(exp,imp,status);
+  return wrap;
+}
+
+function home(){
+  currentRoom=null;
+  app.replaceChildren(el("h1","NaviOr"),el("p","Tap a part to enter its room","sub"));
+  const b=el("div");b.id="body";
+  [["illuminum:head"],["zalim:"],["records:"],["fin:","maison:"],["travel:legs"],["legal:ground"]].forEach(r=>{
+    const row=el("div","","row");
+    r.forEach(x=>{
+      const [k,c]=x.split(":");const s=S[k],n=s.tasks.filter(t=>t.state=="review").length;
+      const p=el("button","",`part ${c} ${s.awake?"awake":""}`,()=>{history.pushState({room:k},"");open(k)});
+      p.append(el("b",L[k][0]),el("small",n?n+" waiting for you":L[k][1]));row.append(p);
+    });
+    b.append(row);
+  });
+  app.append(b,supabaseBox(),backupBox());assistant();
+}
+
+function field(ph,fn){
+  const i=el("input");i.placeholder=ph;
+  i.onkeydown=e=>{if(e.key=="Enter"&&i.value.trim()){const v=i.value.trim();i.value="";fn(v)}};
+  const w=el("div");w.append(i,el("button","Add","",()=>{if(i.value.trim()){const v=i.value.trim();i.value="";fn(v)}}));
+  return w;
+}
+
+function open(k){
+  currentRoom=k;
+  const s=S[k],redo=()=>{saveLocal();open(k)};
+  app.replaceChildren(el("button","Back to the body","",()=>history.back()),el("h2",L[k][0]),el("p",L[k][1]+" — "+L[k][2],"muted"));
+  if(!s.awake){
+    app.append(el("p","This part is asleep."),el("button","Wake it","gold",async()=>{s.awake=true;redo();await syncRoom(k)}));
+    return;
+  }
+  app.append(el("h2","Goal"),el("p",s.goal||"No goal yet. Write one below."),field("Set the goal",async v=>{s.goal=v;redo();await syncRoom(k)}));
+
+  // Every awake room now gets its own Brain + AI Provider switcher!
+  roomBrain(k,s,redo);
+  if(k=="illuminum")chiefOfStaff(s,redo);
+
+  app.append(el("h2","Tasks"));const u=el("ul");
+  s.tasks.forEach((t,i)=>{
+    const li=el("li",t.text+" ("+({suggest:"suggested by the brain",todo:"to do",review:"waiting for you",done:"approved"})[t.state]+")");
+    if(t.result){
+      li.append(el("div",t.result,"reply"));
+    }
+    li.append(el("br"));
+    if(t.state=="suggest")li.append(el("button","Approve","gold",async()=>{t.state="todo";redo();await upsertTask(k,t)}));
+    if(t.state=="todo")li.append(el("button","Send for approval","",async()=>{t.state="review";redo();await upsertTask(k,t)}));
+    if(t.state=="review")li.append(
+      el("button","Approve","gold",async()=>{t.state="done";redo();await upsertTask(k,t)}),
+      el("button","Send back","",async()=>{t.state="todo";redo();await upsertTask(k,t)})
+    );
+    if(t.state=="done")li.append(el("button","Reopen","",async()=>{t.state="todo";redo();await upsertTask(k,t)}));
+    li.append(el("button","Send to","",()=>{
+      if(li.querySelector(".sendbox"))return;
+      const box=el("div","","sendbox");
+      const sel=el("select");
+      Object.keys(L).filter(rk=>rk!==k).forEach(rk=>{
+        const opt=el("option",L[rk][0]);opt.value=rk;sel.append(opt);
+      });
+      const go=el("button","Move","gold",async()=>{
+        const target=sel.value;
+        const [moved]=s.tasks.splice(i,1);
+        if(moved.state=="suggest")moved.state="todo";
+        S[target].tasks.push(moved);
+        redo();
+        await upsertTask(target,moved);
+      });
+      const cancel=el("button","Cancel","",()=>box.remove());
+      box.append(sel,go,cancel);
+      li.append(box);
+    }));
+    li.append(el("button",t.state=="suggest"?"Reject":"Delete","",async()=>{
+      const [removed]=s.tasks.splice(i,1);
+      redo();
+      await deleteTaskDB(removed.id);
+    }));
+    u.append(li);
+  });
+  app.append(u,field("New task",async v=>{
+    const t={id:uid(),text:v,state:"todo",result:""};
+    s.tasks.push(t);redo();await upsertTask(k,t);
+  }),el("h2","Ideas"));
+  const d=el("ul");s.ideas.forEach(x=>d.append(el("li",x)));
+  app.append(d,field("Save an idea",async v=>{s.ideas.push(v);redo();await syncRoom(k)}));
+}
+
+function roomBrain(k,s,redo){
+  const box=el("div","","card");
+  const activeAI=getRoomAI(k);
+  const top=el("div","","tools");top.style.marginTop="0";
+  top.append(
+    el("b",`${L[k][0]} Brain`),
+    el("span",activeAI?`${PROVIDERS[activeAI.prov].label} (${activeAI.source===k?"own key":"via Illuminum"})`:"No key",activeAI?"badge live":"badge")
+  );
+  box.append(top);
+
+  // Collapsible AI Provider & Key switcher per room
+  const det=el("details");
+  if(!activeAI)det.open=true;
+  det.append(el("summary","Switch AI / Configure Branch Key"));
+
+  const provSel=el("select");
+  Object.keys(PROVIDERS).forEach(pk=>{
+    const o=el("option",PROVIDERS[pk].label);o.value=pk;provSel.append(o);
+  });
+  provSel.value=get(`navior-ai-prov-${k}`)||"groq";
+
+  const urlIn=el("input");
+  urlIn.placeholder="Custom OpenAI-compatible URL (e.g. https://api.x.ai/v1/chat/completions)";
+  urlIn.value=get(`navior-ai-url-${k}`);
+  urlIn.style.display=provSel.value==="custom"?"block":"none";
+
+  const modelIn=el("input");
+  modelIn.placeholder="Model name";
+  modelIn.value=get(`navior-ai-model-${k}`)||PROVIDERS[provSel.value].defaultModel;
+
+  provSel.onchange=()=>{
+    urlIn.style.display=provSel.value==="custom"?"block":"none";
+    modelIn.value=PROVIDERS[provSel.value].defaultModel;
+  };
+
+  const keyIn=el("input");
+  keyIn.type="password";
+  keyIn.placeholder=`Paste ${L[k][0]} API key (leave blank to use Illuminum's key)`;
+  keyIn.value=get(`navior-ai-key-${k}`);
+
+  const cfgRow=el("div","","tools");
+  cfgRow.append(
+    el("button","Save Branch AI","gold",()=>{
+      set(`navior-ai-prov-${k}`,provSel.value);
+      set(`navior-ai-url-${k}`,urlIn.value.trim());
+      set(`navior-ai-model-${k}`,modelIn.value.trim());
+      set(`navior-ai-key-${k}`,keyIn.value.trim());
+      redo();
+    }),
+    el("button","Clear Branch Key","",()=>{
+      set(`navior-ai-key-${k}`,"");
+      if(k==="illuminum")set("navior-key","");
+      redo();
+    })
+  );
+  det.append(provSel,urlIn,modelIn,keyIn,cfgRow);
+  box.append(det);
+
+  const msg=el("p","","muted");
+  const go=el("button","Make tasks for "+L[k][0],"gold",async()=>{
+    if(!s.goal){msg.textContent="Set this room's goal first.";return}
+    go.disabled=true;msg.textContent="Thinking…";
+    const world=Object.keys(L).map(rk=>`${L[rk][0]} (${L[rk][1]}) [${S[rk].awake?"awake":"asleep"}]: goal="${S[rk].goal||"none"}", tasks=${S[rk].tasks.map(t=>t.text).join("; ")||"none"}`).join("\n");
+    try{
+      const c=await callBrain(
+        k,
+        `You are the specialized AI Brain for NaviOr's "${L[k][0]}" division (${L[k][2]}). Suggest 3 concrete, actionable tasks that directly build tools, bots, workflows, or assets for "${L[k][0]}" using our Termux/Python/Groq/Supabase/GitHub Pages/Buffer stack. Do not repeat existing tasks. Reply ONLY with a JSON array of 3 strings.`,
+        `Division: ${L[k][0]}\nDivision Goal: ${s.goal}\n\nFull NaviOr State:\n${world}`
+      );
+      const start=c.indexOf("["),end=c.lastIndexOf("]");
+      if(start===-1||end===-1)throw Error("No JSON list returned");
+      const arr=JSON.parse(c.slice(start,end+1));
+      if(!Array.isArray(arr))throw Error("Invalid list format");
+      const added=[];
+      arr.slice(0,3).forEach(x=>{
+        const t={id:uid(),text:String(x),state:"suggest",result:""};
+        s.tasks.push(t);added.push(t);
+      });
+      saveLocal();
+      for(const t of added)await upsertTask(k,t);
+      if(go.isConnected)redo();
+    }catch(e){msg.textContent="Brain error: "+e.message;go.disabled=false}
+  });
+
+  box.append(go,msg);
+  app.append(box);
+}
+
+function chiefOfStaff(s,redo){
+  const box=el("div","","card");
+  box.append(el("h2","Chief of Staff"),el("p","Turn an approved task into a Termux-ready Python script, schema, or execution plan—then queue it for your Termux worker.","muted"));
+
+  const actionable=s.tasks.filter(t=>t.state!=="suggest");
+  if(!actionable.length){box.append(el("p","Approve a suggested task or add a task first.","muted"));app.append(box);return}
+
+  const taskSel=el("select");
+  actionable.forEach(t=>{const opt=el("option",`[${t.state}] ${t.text}`);opt.value=t.id||t.text;taskSel.append(opt)});
+
+  const targetSel=el("select");
+  Object.keys(L).forEach(rk=>{const opt=el("option","Target room: "+L[rk][0]);opt.value=rk;targetSel.append(opt)});
+  targetSel.value="records";
+
+  const out=el("div");
+  let lastSpec="";
+
+  const run=el("button","Run Chief of Staff","gold",async()=>{
+    const chosen=actionable.find(t=>(t.id||t.text)===taskSel.value)||actionable[0];
+    run.disabled=true;out.className="muted";out.textContent="Chief of Staff is scoping & writing Termux-ready code…";
+    try{
+      lastSpec=await callBrain(
+        "illuminum",
+        "You are the Chief of Staff inside Illuminum for NaviOr. Convert the approved task into a real deliverable tailored strictly to Termux (Python 3 + requests + zoneinfo), Groq API, Supabase REST API, GitHub Pages, or Buffer:\n1) 3-4 exact execution steps on phone/PC\n2) Required env vars\n3) Complete, bug-free Python 3 script ready to paste into Termux via cat << 'EOF'. No paid cloud services, no deprecated SDKs.",
+        `Task: ${chosen.text}\nTarget Division: ${L[targetSel.value][0]} (${L[targetSel.value][2]})`
+      );
+      out.className="reply";out.textContent=lastSpec;
+    }catch(e){out.className="muted";out.textContent="Chief of Staff error: "+e.message}
+    run.disabled=false;
+  });
+
+  const btnRow=el("div","","tools");
+  const saveIdea=el("button","Save spec to target room","",async()=>{
+    if(!lastSpec)return;
+    const chosen=actionable.find(t=>(t.id||t.text)===taskSel.value)||actionable[0];
+    S[targetSel.value].ideas.push(`[CoS Spec] ${chosen.text}\n\n${lastSpec}`);
+    redo();
+    await syncRoom(targetSel.value);
+  });
+
+  const queueWorker=el("button","Queue task for Termux worker","",async()=>{
+    const chosen=actionable.find(t=>(t.id||t.text)===taskSel.value)||actionable[0];
+    const t={id:uid(),text:chosen.text,state:"todo",result:""};
+    S[targetSel.value].tasks.push(t);
+    redo();
+    await upsertTask(targetSel.value,t);
+  });
+
+  btnRow.append(run,saveIdea,queueWorker);
+  box.append(taskSel,targetSel,btnRow,out);
+  app.append(box);
+}
+
+function assistant(){
+  app.append(el("h2","NaviOr Assistant"));
+  const ai=getRoomAI("illuminum");
+  if(!ai){
+    app.append(
+      el("p","Save an API key inside Illuminum first to activate the assistant.","muted"),
+      el("button","Open Illuminum to add key","gold",()=>{history.pushState({room:"illuminum"},"");open("illuminum")})
+    );
+    return;
+  }
+  const i=el("textarea"),out=el("div");
+  i.rows=2;i.placeholder="Ask NaviOr Assistant anything about your rooms, Termux worker, or next move...";
+  const go=el("button","Ask Assistant","gold",async()=>{
+    const q=i.value.trim();if(!q)return;
+    go.disabled=true;out.className="muted";out.textContent="Thinking…";
+    const summary=Object.keys(L).map(k=>{
+      const s=S[k];
+      return `${L[k][0]} (${L[k][1]}) [${s.awake?"AWAKE":"ASLEEP"}]: Goal="${s.goal||"none"}", Tasks=${JSON.stringify(s.tasks)}, Ideas=${JSON.stringify(s.ideas)}`;
+    }).join("\n");
+    try{
+      const reply=await callBrain(
+        "illuminum",
+        "You are NaviOr Assistant, the strategic overseer for Matinda's 7-division ecosystem (NaviOr) in Kitwe, Zambia. Be direct, practical, concise, and grounded in our real phone/Termux/Python/Supabase/GitHub Pages stack. No walls of text.",
+        `Current NaviOr Body State:\n${summary}\n\nQuestion: ${q}`
+      );
+      out.className="reply";out.textContent=reply;
+    }catch(e){out.className="muted";out.textContent="Assistant error: "+e.message}
+    go.disabled=false;
+  });
+  app.append(i,go,out);
+}
+
+window.onpopstate=e=>e.state&&e.state.room?open(e.state.room):home();
+history.replaceState(null,"");
+home();
+pullFromSupabase(false);
+if("serviceWorker" in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script></body></html>
