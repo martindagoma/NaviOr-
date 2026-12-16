@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NaviOr</title><meta name="theme-color" content="#141238">
+<link rel="manifest" href="manifest.json">
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:460px;padding:20px;background:#141238;color:#f3efff;font:16px/1.45 system-ui,sans-serif}
+h1,h2,.part b{font-family:Georgia,serif;font-weight:400}h1{margin:0;font-size:2rem;text-align:center}
+.sub{text-align:center;color:#b9b3e6;margin:4px 0 20px}
+#body{display:flex;flex-direction:column;align-items:center;gap:10px}
+.row{display:flex;gap:10px;width:100%;justify-content:center}
+button,input{font:inherit;border-radius:12px;border:1px solid #4b4694;background:#201d52;color:inherit;padding:10px 12px}
+.part{width:48%;opacity:.55}.part b{display:block;font-size:1.05rem}.part small{color:#b9b3e6}
+.part.awake{opacity:1;border-color:#ffd36b;box-shadow:0 0 22px #ffd36b66}
+.head{border-radius:50%;width:150px;height:150px}.legs,.ground{width:70%}.ground{width:100%}
+input{width:100%;margin:6px 0}li{list-style:none;border-bottom:1px solid #38347a;padding:10px 0}ul{padding:0}
+li button{margin:6px 6px 0 0;padding:6px 10px}.gold{background:#ffd36b;color:#141238;border:0}
+</style></head><body><main id="app"></main>
+<script>
+const L={illuminum:["Illuminum","Brain · Workshop"],zalim:["Zalim","Face · Studio"],records:["Light Records","Voice · Booth"],fin:["Light Fin","Heart · Treasury"],maison:["Maison Lumière","Dressing · Wardrobe"],travel:["Travel Light","Legs · Map"],legal:["Legal Light","Ground · Vault"]};
+let S={illuminum:{awake:true}};
+try{S=JSON.parse(localStorage.getItem("navior"))||S}catch(e){}
+const room=k=>S[k]=Object.assign({awake:false,goal:"",tasks:[],ideas:[]},S[k]);
+Object.keys(L).forEach(room);
+const app=document.getElementById("app");
+function save(){try{localStorage.setItem("navior",JSON.stringify(S))}catch(e){alert("Could not save on this phone")}}
+function el(t,text,cls,fn){const e=document.createElement(t);if(text)e.textContent=text;if(cls)e.className=cls;if(fn)e.onclick=fn;return e}
+function home(){app.replaceChildren(el("h1","NaviOr"),el("p","Tap a part to enter its room","sub"));
+const b=el("div");b.id="body";
+[["illuminum:head"],["zalim:"],["records:"],["fin:","maison:"],["travel:legs"],["legal:ground"]].forEach(r=>{const row=el("div","","row");
+r.forEach(x=>{const [k,c]=x.split(":");const s=S[k],n=s.tasks.filter(t=>t.state=="review").length;
+const p=el("button","",`part ${c} ${s.awake?"awake":""}`,()=>open(k));
+p.append(el("b",L[k][0]),el("small",n?n+" waiting for you":L[k][1]));row.append(p)});b.append(row)});app.append(b)}
+function field(ph,fn){const i=el("input");i.placeholder=ph;i.onkeydown=e=>{if(e.key=="Enter"&&i.value.trim())fn(i.value.trim())};
+const w=el("div");w.append(i,el("button","Add","",()=>i.value.trim()&&fn(i.value.trim())));return w}
+function open(k){const s=S[k],redo=()=>{save();open(k)};
+app.replaceChildren(el("button","Back to the body","",home),el("h2",L[k][0]),el("p",L[k][1]));
+if(!s.awake){app.append(el("p","This part is asleep."),el("button","Wake it","gold",()=>{s.awake=true;redo()}));return}
+app.append(el("h2","Goal"),el("p",s.goal||"No goal yet. Write one below."),field("Set the goal",v=>{s.goal=v;redo()}));
+app.append(el("h2","Tasks"));const u=el("ul");
+s.tasks.forEach((t,i)=>{const li=el("li",t.text+" ("+({todo:"to do",review:"waiting for you",done:"approved"})[t.state]+")");li.append(el("br"));
+if(t.state=="todo")li.append(el("button","Send for approval","",()=>{t.state="review";redo()}));
+if(t.state=="review")li.append(el("button","Approve","gold",()=>{t.state="done";redo()}),el("button","Send back","",()=>{t.state="todo";redo()}));
+li.append(el("button","Delete","",()=>{s.tasks.splice(i,1);redo()}));u.append(li)});
+app.append(u,field("New task",v=>{s.tasks.push({text:v,state:"todo"});redo()}),el("h2","Ideas"));
+const d=el("ul");s.ideas.forEach(x=>d.append(el("li",x)));app.append(d,field("Save an idea",v=>{s.ideas.push(v);redo()}))}
+home();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
+</script></body></html>
