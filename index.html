@@ -23,7 +23,7 @@ li button,li select{width:auto;margin:6px 6px 0 0;padding:6px 10px}
 .tools button{width:auto}
 .muted{color:#a1a1aa;font-size:.9rem}
 .reply{background:#111114;border:1px solid #27272a;border-radius:12px;padding:12px;margin-top:10px;white-space:pre-wrap;font-size:.92rem;overflow-x:auto}
-.sendbox{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px;padding:8px;background:#111114;border:1px solid #27272a;border-radius:12px}
+.sendbox{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px;padding:8px;background:#111144;border:1px solid #27272a;border-radius:12px}
 .card{background:#111114;border:1px solid #27272a;border-radius:14px;padding:14px;margin:14px 0}
 .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.78rem;border:1px solid #27272a;color:#a1a1aa}
 .badge.live{border-color:#22c55e66;color:#4ade80}
@@ -31,13 +31,41 @@ details summary{cursor:pointer;color:#ffd36b;font-size:.92rem;margin:6px 0}
 </style></head><body><main id="app"></main>
 <script>
 const L={
-  illuminum:["Illuminum","Brain · Workshop","AI & offline school software, automation scripts, system architecture"],
-  zalim:["Zalim","Face · Studio","Video, visual media, animation, brand storytelling"],
-  records:["Light Records","Voice · Booth","Music releases, lyric breakdowns, double-entendre bots, Buffer social automation"],
-  fin:["Light Fin","Heart · Treasury","LuSE retail investor tools, financial tracking, business analytics"],
-  maison:["Maison Lumière","Dressing · Wardrobe","Minimalist fashion brand, apparel drops, visual identity"],
-  travel:["Travel Light","Legs · Map","Events, logistics, mobility, real estate"],
-  legal:["Legal Light","Ground · Vault","IP protection, contracts, compliance, agreements"]
+  illuminum:[
+    "Illuminum",
+    "Brain · Workshop",
+    "AI & EdTech division building an offline AI tutor/assistant for Zambian private schools (no constant internet required, ECZ syllabus aligned, school licensing model) plus internal AI agents for NaviOr."
+  ],
+  zalim:[
+    "Zalim",
+    "Face · Studio",
+    "Visual media, short-form storytelling, paper-cut/experimental animation, and attention-grabbing brand visuals."
+  ],
+  records:[
+    "Light Records",
+    "Voice · Booth",
+    "Independent hip-hop label & music distribution platform (artist: Martinda Marco / M-A-R-C-O, projects like SFTW), growing listeners through lyric breakdowns, double-entendre content, and viral social hooks."
+  ],
+  fin:[
+    "Light Fin",
+    "Heart · Treasury",
+    "Retail investor intelligence & financial tools focused on the Lusaka Securities Exchange (LuSE), helping everyday Zambians analyze listed companies, dividends, and market moves."
+  ],
+  maison:[
+    "Maison Lumière",
+    "Dressing · Wardrobe",
+    "Minimalist, clean-aesthetic fashion & apparel brand building limited drops, lookbooks, and strong brand identity."
+  ],
+  travel:[
+    "Travel Light",
+    "Legs · Map",
+    "Mobility, curated local experiences, events, and physical real-estate/space ventures in Zambia."
+  ],
+  legal:[
+    "Legal Light",
+    "Ground · Vault",
+    "Contracts, music/IP ownership protection, school licensing agreements, and business compliance templates."
+  ]
 };
 
 const PROVIDERS={
@@ -47,16 +75,31 @@ const PROVIDERS={
   custom:{label:"Custom OpenAI-Compatible",url:"",defaultModel:""}
 };
 
-const STACK_CONTEXT=`REAL NAVIOR INFRASTRUCTURE & CONSTRAINTS (MUST FOLLOW STRICTLY):
-- Location & Timezone: Kitwe, Zambia (Africa/Lusaka, CAT, UTC+2).
-- Execution Environment: Android phone running Termux (Python 3.14 + requests + zoneinfo) and PC with VS Code.
-- Hosting & DB: Static PWA on GitHub Pages (martindagoma.github.io/NaviOr-/) + Supabase REST API (tables: navior_rooms, navior_tasks).
-- Active Worker Loop: ~/navior/navior_worker.py in Termux polls Supabase navior_tasks where state='todo', executes via LLM/scripts, and patches state='review' + result.
-- Social Scheduling: Buffer API (https://api.buffer.com/1/updates/create.json) + Facebook/social pages.
-- HARD RULES:
-  1. NEVER recommend paid cloud servers (no AWS Lambda, Railway, Heroku, Docker VMs, CloudWatch). Everything runs in Termux on phone, VS Code on PC, GitHub Pages, or Supabase free tier.
-  2. NEVER use deprecated APIs or dead SDKs (no openai.ChatCompletion.create, no Bing Search v7 API, no fragile Genius HTML scraping, no pytz when zoneinfo works). Use Python 3 + requests + standard library.
-  3. NEVER suggest generic academic/Bible/theology research. Every task or script must directly build NaviOr products, bots, or operations.`;
+// Strategic vision context for the Brain (NO plumbing obsession!)
+const VISION_CONTEXT=`NAVIOR STRATEGIC IDENTITY:
+NaviOr is a 7-division conglomerate being built from the ground up in Kitwe, Zambia by a sharp, resourceful founder (4th-year Economics student, builder, artist, and auditor).
+THE 7 DIVISIONS (NEVER MIX THEIR PRODUCTS TOGETHER):
+1. Illuminum (Brain): Offline AI tutor & school software for Zambian private schools + internal AI overseer systems.
+2. Light Records (Voice): Music label & distribution (Martinda Marco), hip-hop storytelling, double-entendre breakdowns, and audience growth.
+3. Zalim (Face): High-contrast visual media, animation, and viral content production.
+4. Light Fin (Heart): Lusaka Securities Exchange (LuSE) retail investor tools, stock screeners, and financial insights.
+5. Maison Lumière (Dressing): Minimalist fashion & apparel drops.
+6. Travel Light (Legs): Events, mobility, and real estate.
+7. Legal Light (Ground): Contracts, IP rights, and licensing agreements.
+
+HOW YOU MUST THINK AS THE BRAIN:
+- Think like a high-agency startup founder & strategist at peak mental clarity—NOT a backend plumber.
+- Focus on REAL LEVERAGE: shipping customer-ready MVPs, getting first paying schools/clients, growing real listeners/users, creating irresistible demos, and building compounding assets.
+- Keep each division's domain pure (do NOT put Light Records songs inside school software or mash random tables together).
+- Assume lean, zero-bloat execution (local scripts, lightweight web apps, smart automation, guerrilla distribution in Zambia).
+- NEVER suggest internal database busywork (e.g., "move JSON between table A and table B") or generic academic/Bible summaries.`;
+
+// Technical stack context ONLY used by Chief of Staff when building code
+const TECH_CONTEXT=`EXECUTION STACK FOR CHIEF OF STAFF:
+- Kitwe, Zambia (Africa/Lusaka, UTC+2).
+- Android phone with Termux (Python 3 + requests + zoneinfo) & PC with VS Code.
+- Static web apps on GitHub Pages + Supabase REST API (tables: navior_rooms, navior_tasks) + Groq API + Buffer API.
+- Zero paid cloud servers (no AWS/Railway/Docker). Use clean Python 3 + requests + stdlib.`;
 
 let S={illuminum:{awake:true}};
 try{S=JSON.parse(localStorage.getItem("navior"))||S}catch(e){}
@@ -73,7 +116,6 @@ let syncNote="Local mode";
 function saveLocal(){try{localStorage.setItem("navior",JSON.stringify(S))}catch(e){}}
 function el(t,text,cls,fn){const e=document.createElement(t);if(text!==undefined&&text!==null)e.textContent=text;if(cls)e.className=cls;if(fn)e.onclick=fn;return e}
 
-// Per-room AI config with automatic fallback to Illuminum's brain
 function getRoomAI(k){
   const prov=get(`navior-ai-prov-${k}`)||"groq";
   const key=get(`navior-ai-key-${k}`);
@@ -81,7 +123,6 @@ function getRoomAI(k){
   const customUrl=get(`navior-ai-url-${k}`);
   if(key)return{source:k,prov,key,model,url:prov==="custom"?customUrl:PROVIDERS[prov].url};
 
-  // Fallback to legacy single key or Illuminum key
   const illKey=get(`navior-ai-key-illuminum`)||get("navior-key");
   const illProv=get(`navior-ai-prov-illuminum`)||"groq";
   const illModel=get(`navior-ai-model-illuminum`)||PROVIDERS[illProv].defaultModel;
@@ -90,7 +131,7 @@ function getRoomAI(k){
   return null;
 }
 
-async function callBrain(k,systemPrompt,userPrompt){
+async function callAI(k,systemPrompt,userPrompt,temp=0.8){
   const ai=getRoomAI(k);
   if(!ai)throw Error("No API key set in this room or Illuminum.");
   if(!ai.url)throw Error("Custom endpoint URL is missing.");
@@ -104,8 +145,9 @@ async function callBrain(k,systemPrompt,userPrompt){
     headers,
     body:JSON.stringify({
       model:ai.model,
+      temperature:temp,
       messages:[
-        {role:"system",content:STACK_CONTEXT+"\n\n"+systemPrompt},
+        {role:"system",content:systemPrompt},
         {role:"user",content:userPrompt}
       ]
     })
@@ -293,18 +335,33 @@ function open(k){
     app.append(el("p","This part is asleep."),el("button","Wake it","gold",async()=>{s.awake=true;redo();await syncRoom(k)}));
     return;
   }
-  app.append(el("h2","Goal"),el("p",s.goal||"No goal yet. Write one below."),field("Set the goal",async v=>{s.goal=v;redo();await syncRoom(k)}));
 
-  // Every awake room now gets its own Brain + AI Provider switcher!
+  // Goal section with manual input + Auto-Set Next Goal
+  const goalField=field("Set the goal",async v=>{s.goal=v;redo();await syncRoom(k)});
+  const autoGoal=el("button","Auto-Set Next Goal","",async()=>{
+    autoGoal.disabled=true;autoGoal.textContent="Thinking of next sprint…";
+    const done=s.tasks.filter(t=>t.state==="done").map(t=>t.text).join("; ")||"none yet";
+    const active=s.tasks.filter(t=>t.state!=="done").map(t=>t.text).join("; ")||"none";
+    try{
+      const g=await callAI(
+        k,
+        VISION_CONTEXT+`\n\nYou are the Goal Strategist for "${L[k][0]}" (${L[k][2]}). Write ONE sharp, high-leverage sprint goal (1-2 sentences) that moves ${L[k][0]} closer to real users, traction, or revenue. Never mix in other divisions' products. Return ONLY the goal sentence.`,
+        `Division: ${L[k][0]}\nCurrent Goal: ${s.goal||"none"}\nCompleted: ${done}\nActive: ${active}`,
+        0.7
+      );
+      s.goal=g.replace(/^["']|["']$/g,"");
+      redo();await syncRoom(k);
+    }catch(e){alert("Goal error: "+e.message);autoGoal.disabled=false;autoGoal.textContent="Auto-Set Next Goal"}
+  });
+  app.append(el("h2","Goal"),el("p",s.goal||"No goal yet. Write one or tap Auto-Set."),goalField,autoGoal);
+
   roomBrain(k,s,redo);
   if(k=="illuminum")chiefOfStaff(s,redo);
 
   app.append(el("h2","Tasks"));const u=el("ul");
   s.tasks.forEach((t,i)=>{
     const li=el("li",t.text+" ("+({suggest:"suggested by the brain",todo:"to do",review:"waiting for you",done:"approved"})[t.state]+")");
-    if(t.result){
-      li.append(el("div",t.result,"reply"));
-    }
+    if(t.result)li.append(el("div",t.result,"reply"));
     li.append(el("br"));
     if(t.state=="suggest")li.append(el("button","Approve","gold",async()=>{t.state="todo";redo();await upsertTask(k,t)}));
     if(t.state=="todo")li.append(el("button","Send for approval","",async()=>{t.state="review";redo();await upsertTask(k,t)}));
@@ -325,8 +382,7 @@ function open(k){
         const [moved]=s.tasks.splice(i,1);
         if(moved.state=="suggest")moved.state="todo";
         S[target].tasks.push(moved);
-        redo();
-        await upsertTask(target,moved);
+        redo();await upsertTask(target,moved);
       });
       const cancel=el("button","Cancel","",()=>box.remove());
       box.append(sel,go,cancel);
@@ -334,8 +390,7 @@ function open(k){
     }));
     li.append(el("button",t.state=="suggest"?"Reject":"Delete","",async()=>{
       const [removed]=s.tasks.splice(i,1);
-      redo();
-      await deleteTaskDB(removed.id);
+      redo();await deleteTaskDB(removed.id);
     }));
     u.append(li);
   });
@@ -343,7 +398,16 @@ function open(k){
     const t={id:uid(),text:v,state:"todo",result:""};
     s.tasks.push(t);redo();await upsertTask(k,t);
   }),el("h2","Ideas"));
-  const d=el("ul");s.ideas.forEach(x=>d.append(el("li",x)));
+  const d=el("ul");s.ideas.forEach((x,idx)=>{
+    const li=el("li",x);
+    li.append(el("br"),el("button","Turn into task","",async()=>{
+      const t={id:uid(),text:x,state:"todo",result:""};
+      s.tasks.push(t);redo();await upsertTask(k,t);
+    }),el("button","Delete","",async()=>{
+      s.ideas.splice(idx,1);redo();await syncRoom(k);
+    }));
+    d.append(li);
+  });
   app.append(d,field("Save an idea",async v=>{s.ideas.push(v);redo();await syncRoom(k)}));
 }
 
@@ -357,7 +421,6 @@ function roomBrain(k,s,redo){
   );
   box.append(top);
 
-  // Collapsible AI Provider & Key switcher per room
   const det=el("details");
   if(!activeAI)det.open=true;
   det.append(el("summary","Switch AI / Configure Branch Key"));
@@ -406,20 +469,48 @@ function roomBrain(k,s,redo){
   box.append(det);
 
   const msg=el("p","","muted");
-  const go=el("button","Make tasks for "+L[k][0],"gold",async()=>{
-    if(!s.goal){msg.textContent="Set this room's goal first.";return}
-    go.disabled=true;msg.textContent="Thinking…";
-    const world=Object.keys(L).map(rk=>`${L[rk][0]} (${L[rk][1]}) [${S[rk].awake?"awake":"asleep"}]: goal="${S[rk].goal||"none"}", tasks=${S[rk].tasks.map(t=>t.text).join("; ")||"none"}`).join("\n");
+  const btnRow=el("div","","tools");
+
+  // 1. Brainstorm Ideas (pure creative & strategic divergence into Ideas list)
+  const ideaBtn=el("button","Brainstorm 3 Big Ideas","",async()=>{
+    ideaBtn.disabled=true;msg.textContent="Brainstorming bold plays…";
+    const existingIdeas=s.ideas.join(" | ")||"none";
     try{
-      const c=await callBrain(
+      const c=await callAI(
         k,
-        `You are the specialized AI Brain for NaviOr's "${L[k][0]}" division (${L[k][2]}). Suggest 3 concrete, actionable tasks that directly build tools, bots, workflows, or assets for "${L[k][0]}" using our Termux/Python/Groq/Supabase/GitHub Pages/Buffer stack. Do not repeat existing tasks. Reply ONLY with a JSON array of 3 strings.`,
-        `Division: ${L[k][0]}\nDivision Goal: ${s.goal}\n\nFull NaviOr State:\n${world}`
+        VISION_CONTEXT+`\n\nYou are the Creative & Strategic Brain for "${L[k][0]}" (${L[k][2]}). Brainstorm 3 bold, original, high-leverage product features, distribution hacks, or revenue ideas that push "${L[k][0]}" forward in Zambia. Focus on real-world value for customers—NOT internal database scripts. Return ONLY a JSON array of 3 punchy idea strings (1-2 sentences each).`,
+        `Division: ${L[k][0]}\nGoal: ${s.goal||"Build and grow "+L[k][0]}\nExisting Ideas: ${existingIdeas}`,
+        0.95
       );
       const start=c.indexOf("["),end=c.lastIndexOf("]");
       if(start===-1||end===-1)throw Error("No JSON list returned");
       const arr=JSON.parse(c.slice(start,end+1));
-      if(!Array.isArray(arr))throw Error("Invalid list format");
+      arr.slice(0,3).forEach(x=>s.ideas.push(String(x)));
+      saveLocal();await syncRoom(k);
+      if(ideaBtn.isConnected)redo();
+    }catch(e){msg.textContent="Brainstorm error: "+e.message;ideaBtn.disabled=false}
+  });
+
+  // 2. Make Tasks (high-leverage execution tasks that actually move the needle)
+  const taskBtn=el("button","Make 3 High-Impact Tasks","gold",async()=>{
+    if(!s.goal){msg.textContent="Set a goal (or tap Auto-Set Next Goal) first.";return}
+    taskBtn.disabled=true;msg.textContent="Thinking at peak clarity…";
+    const world=Object.keys(L).map(rk=>`${L[rk][0]} [${S[rk].awake?"awake":"asleep"}]: goal="${S[rk].goal||"none"}", tasks=${S[rk].tasks.map(t=>t.text).join("; ")||"none"}`).join("\n");
+    try{
+      const c=await callAI(
+        k,
+        VISION_CONTEXT+`\n\nYou are the Brain of "${L[k][0]}" (${L[k][2]}). Generate 3 concrete, high-leverage tasks that directly advance "${L[k][0]}"'s goal and put real product, content, or value in front of real people.
+STRICT QUALITY BAR:
+- Every task must either build a user-facing product/feature, create a real growth/distribution asset, or unlock revenue/users.
+- NEVER suggest moving JSON between Supabase tables, Service Worker boilerplate, or mixing one division's content into another division.
+- Keep each task crisp, specific, and immediately actionable (1-2 sentences).
+Reply ONLY with a JSON array of 3 strings.`,
+        `Division: ${L[k][0]}\nGoal: ${s.goal}\nSaved Ideas: ${s.ideas.join("; ")||"none"}\n\nEcosystem Snapshot:\n${world}`,
+        0.8
+      );
+      const start=c.indexOf("["),end=c.lastIndexOf("]");
+      if(start===-1||end===-1)throw Error("No JSON list returned");
+      const arr=JSON.parse(c.slice(start,end+1));
       const added=[];
       arr.slice(0,3).forEach(x=>{
         const t={id:uid(),text:String(x),state:"suggest",result:""};
@@ -427,39 +518,41 @@ function roomBrain(k,s,redo){
       });
       saveLocal();
       for(const t of added)await upsertTask(k,t);
-      if(go.isConnected)redo();
-    }catch(e){msg.textContent="Brain error: "+e.message;go.disabled=false}
+      if(taskBtn.isConnected)redo();
+    }catch(e){msg.textContent="Brain error: "+e.message;taskBtn.disabled=false}
   });
 
-  box.append(go,msg);
+  btnRow.append(taskBtn,ideaBtn);
+  box.append(btnRow,msg);
   app.append(box);
 }
 
 function chiefOfStaff(s,redo){
   const box=el("div","","card");
-  box.append(el("h2","Chief of Staff"),el("p","Turn an approved task into a Termux-ready Python script, schema, or execution plan—then queue it for your Termux worker.","muted"));
+  box.append(el("h2","Chief of Staff"),el("p","Takes an approved strategic task and turns it into an exact Termux/Python build sheet or execution deliverable.","muted"));
 
   const actionable=s.tasks.filter(t=>t.state!=="suggest");
-  if(!actionable.length){box.append(el("p","Approve a suggested task or add a task first.","muted"));app.append(box);return}
+  if(!actionable.length){box.append(el("p","Approve a task first.","muted"));app.append(box);return}
 
   const taskSel=el("select");
   actionable.forEach(t=>{const opt=el("option",`[${t.state}] ${t.text}`);opt.value=t.id||t.text;taskSel.append(opt)});
 
   const targetSel=el("select");
   Object.keys(L).forEach(rk=>{const opt=el("option","Target room: "+L[rk][0]);opt.value=rk;targetSel.append(opt)});
-  targetSel.value="records";
+  targetSel.value="illuminum";
 
   const out=el("div");
   let lastSpec="";
 
   const run=el("button","Run Chief of Staff","gold",async()=>{
     const chosen=actionable.find(t=>(t.id||t.text)===taskSel.value)||actionable[0];
-    run.disabled=true;out.className="muted";out.textContent="Chief of Staff is scoping & writing Termux-ready code…";
+    run.disabled=true;out.className="muted";out.textContent="Chief of Staff is scoping & building…";
     try{
-      lastSpec=await callBrain(
+      lastSpec=await callAI(
         "illuminum",
-        "You are the Chief of Staff inside Illuminum for NaviOr. Convert the approved task into a real deliverable tailored strictly to Termux (Python 3 + requests + zoneinfo), Groq API, Supabase REST API, GitHub Pages, or Buffer:\n1) 3-4 exact execution steps on phone/PC\n2) Required env vars\n3) Complete, bug-free Python 3 script ready to paste into Termux via cat << 'EOF'. No paid cloud services, no deprecated SDKs.",
-        `Task: ${chosen.text}\nTarget Division: ${L[targetSel.value][0]} (${L[targetSel.value][2]})`
+        TECH_CONTEXT+"\n\nYou are the Chief of Staff inside Illuminum. Turn the approved task into a crisp, practical execution package:\n1) 3-4 concrete build/launch steps\n2) Exact code, script, or template needed to ship it immediately on phone/Termux/PC. Zero fluff, zero paid cloud servers.",
+        `Task: ${chosen.text}\nTarget Division: ${L[targetSel.value][0]} (${L[targetSel.value][2]})`,
+        0.5
       );
       out.className="reply";out.textContent=lastSpec;
     }catch(e){out.className="muted";out.textContent="Chief of Staff error: "+e.message}
@@ -471,16 +564,14 @@ function chiefOfStaff(s,redo){
     if(!lastSpec)return;
     const chosen=actionable.find(t=>(t.id||t.text)===taskSel.value)||actionable[0];
     S[targetSel.value].ideas.push(`[CoS Spec] ${chosen.text}\n\n${lastSpec}`);
-    redo();
-    await syncRoom(targetSel.value);
+    redo();await syncRoom(targetSel.value);
   });
 
   const queueWorker=el("button","Queue task for Termux worker","",async()=>{
     const chosen=actionable.find(t=>(t.id||t.text)===taskSel.value)||actionable[0];
     const t={id:uid(),text:chosen.text,state:"todo",result:""};
     S[targetSel.value].tasks.push(t);
-    redo();
-    await upsertTask(targetSel.value,t);
+    redo();await upsertTask(targetSel.value,t);
   });
 
   btnRow.append(run,saveIdea,queueWorker);
@@ -499,7 +590,7 @@ function assistant(){
     return;
   }
   const i=el("textarea"),out=el("div");
-  i.rows=2;i.placeholder="Ask NaviOr Assistant anything about your rooms, Termux worker, or next move...";
+  i.rows=2;i.placeholder="Ask NaviOr Assistant anything about your rooms, strategy, or next move...";
   const go=el("button","Ask Assistant","gold",async()=>{
     const q=i.value.trim();if(!q)return;
     go.disabled=true;out.className="muted";out.textContent="Thinking…";
@@ -508,10 +599,11 @@ function assistant(){
       return `${L[k][0]} (${L[k][1]}) [${s.awake?"AWAKE":"ASLEEP"}]: Goal="${s.goal||"none"}", Tasks=${JSON.stringify(s.tasks)}, Ideas=${JSON.stringify(s.ideas)}`;
     }).join("\n");
     try{
-      const reply=await callBrain(
+      const reply=await callAI(
         "illuminum",
-        "You are NaviOr Assistant, the strategic overseer for Matinda's 7-division ecosystem (NaviOr) in Kitwe, Zambia. Be direct, practical, concise, and grounded in our real phone/Termux/Python/Supabase/GitHub Pages stack. No walls of text.",
-        `Current NaviOr Body State:\n${summary}\n\nQuestion: ${q}`
+        VISION_CONTEXT+"\n\nYou are NaviOr Assistant, strategic advisor to Matinda in Kitwe, Zambia. Give sharp, honest, high-leverage advice. No walls of text.",
+        `Current NaviOr Body State:\n${summary}\n\nQuestion: ${q}`,
+        0.7
       );
       out.className="reply";out.textContent=reply;
     }catch(e){out.className="muted";out.textContent="Assistant error: "+e.message}
