@@ -31,13 +31,13 @@ details summary{cursor:pointer;color:#ffd36b;font-size:.92rem;margin:6px 0}
 </style></head><body><main id="app"></main>
 <script>
 const L={
-  illuminum:["Illuminum","Brain · Workshop","AI & EdTech division building offline AI school software for Zambian private schools + internal AI systems."],
+  illuminum:["Illuminum","Brain · Workshop","Core AI, R&D, and autonomous systems division powering NaviOr's intelligence, automation tools, and experimental software products."],
   zalim:["Zalim","Face · Studio","Visual media, paper-cut/experimental animation, and short-form storytelling."],
   records:["Light Records","Voice · Booth","Independent hip-hop label & music distribution (Martinda Marco), double-entendre breakdowns, and audience growth."],
   fin:["Light Fin","Heart · Treasury","Lusaka Securities Exchange (LuSE) retail investor tools, stock screeners, and financial intelligence."],
   maison:["Maison Lumière","Dressing · Wardrobe","Minimalist fashion & apparel drops with clean visual identity."],
   travel:["Travel Light","Legs · Map","Events, mobility, and physical space/real-estate ventures in Zambia."],
-  legal:["Legal Light","Ground · Vault","Contracts, music/IP protection, school licensing agreements, and compliance."]
+  legal:["Legal Light","Ground · Vault","Contracts, music/IP protection, licensing agreements, and compliance."]
 };
 
 const PROVIDERS={
@@ -48,8 +48,8 @@ const PROVIDERS={
 };
 
 const COGNITIVE_ARCHITECTURE=`HOW YOU THINK (4-STAGE HUMAN-BRAIN COGNITIVE LOOP):
-1. SENSORY GROUNDING: Anchor every thought in the founder's live "Sensory Reality" notes, completed wins, and current bottlenecks in Kitwe, Zambia. Never invent fake corporate bureaucracy.
-2. ASSOCIATIVE LINKING: Spot high-leverage bridges across awake NaviOr divisions (e.g. pairing Zalim visuals with Light Records releases, or Legal Light pilot contracts with Illuminum school outreach) without mashing products into Frankenstein hybrids.
+1. SENSORY GROUNDING: Anchor every thought in the founder's live "Sensory Reality" notes, completed wins, and current bottlenecks in Kitwe, Zambia. Never force every idea into one narrow project unless the founder's Sensory Reality specifically asks for it.
+2. ASSOCIATIVE LINKING: Spot high-leverage bridges across awake NaviOr divisions (e.g. pairing Zalim visuals with Light Records releases, or Illuminum AI capabilities with Light Fin, Maison Lumière, or active software builds) without mashing products into Frankenstein hybrids.
 3. PREDICTION ERROR (LEARNING FROM REJECTIONS): Study the Rejected Tasks list as hard error signals. Anything resembling a rejected task—or generic AI filler like "build a lightweight analytics dashboard" or "manage staff contracts"—is a failure.
 4. EXECUTIVE PREFRONTAL FILTER: Internally generate 8 raw, unconventional moves (Default Mode), then ruthlessly eliminate the 5 weakest/most generic ones. Output ONLY the top 3 concrete, high-leverage actions a solo founder can execute immediately to get real users, listeners, demos, or cash flow.`;
 
@@ -300,8 +300,8 @@ function open(k){
 
   // Sensory Reality Feed (grounding the Brain in live facts)
   const pulseBox=el("div","","card");
-  pulseBox.append(el("b","Sensory Reality (What's actually happening now)"),el("p",s.pulse||"Nothing logged yet—tell the Brain what assets, songs, leads, or blockers exist right now.","muted"));
-  const pulseIn=el("textarea");pulseIn.rows=2;pulseIn.placeholder="e.g. SFTW Deluxe has 5 tracks ready; double-entendre bot works in Termux; 0 schools visited yet...";
+  pulseBox.append(el("b","Sensory Reality (What's actually happening now)"),el("p",s.pulse||"Nothing logged yet—tell the Brain what assets, projects, leads, or blockers exist right now.","muted"));
+  const pulseIn=el("textarea");pulseIn.rows=2;pulseIn.placeholder="e.g. Working on aiNaviOr overseer logic; SFTW Deluxe has 5 tracks ready; testing double-entendre bot...";
   pulseIn.value=s.pulse||"";
   pulseBox.append(pulseIn,el("button","Update Reality","",()=>{s.pulse=pulseIn.value.trim();redo()}));
   app.append(pulseBox);
