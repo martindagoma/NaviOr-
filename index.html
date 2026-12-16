@@ -23,7 +23,7 @@ li button,li select{width:auto;margin:6px 6px 0 0;padding:6px 10px}
 .tools button{width:auto}
 .muted{color:#a1a1aa;font-size:.9rem}
 .reply{background:#111114;border:1px solid #27272a;border-radius:12px;padding:12px;margin-top:10px;white-space:pre-wrap;font-size:.92rem;overflow-x:auto}
-.sendbox{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px;padding:8px;background:#111144;border:1px solid #27272a;border-radius:12px}
+.sendbox{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px;padding:8px;background:#111114;border:1px solid #27272a;border-radius:12px}
 .card{background:#111114;border:1px solid #27272a;border-radius:14px;padding:14px;margin:14px 0}
 .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.78rem;border:1px solid #27272a;color:#a1a1aa}
 .badge.live{border-color:#22c55e66;color:#4ade80}
@@ -31,41 +31,13 @@ details summary{cursor:pointer;color:#ffd36b;font-size:.92rem;margin:6px 0}
 </style></head><body><main id="app"></main>
 <script>
 const L={
-  illuminum:[
-    "Illuminum",
-    "Brain · Workshop",
-    "AI & EdTech division building an offline AI tutor/assistant for Zambian private schools (no constant internet required, ECZ syllabus aligned, school licensing model) plus internal AI agents for NaviOr."
-  ],
-  zalim:[
-    "Zalim",
-    "Face · Studio",
-    "Visual media, short-form storytelling, paper-cut/experimental animation, and attention-grabbing brand visuals."
-  ],
-  records:[
-    "Light Records",
-    "Voice · Booth",
-    "Independent hip-hop label & music distribution platform (artist: Martinda Marco / M-A-R-C-O, projects like SFTW), growing listeners through lyric breakdowns, double-entendre content, and viral social hooks."
-  ],
-  fin:[
-    "Light Fin",
-    "Heart · Treasury",
-    "Retail investor intelligence & financial tools focused on the Lusaka Securities Exchange (LuSE), helping everyday Zambians analyze listed companies, dividends, and market moves."
-  ],
-  maison:[
-    "Maison Lumière",
-    "Dressing · Wardrobe",
-    "Minimalist, clean-aesthetic fashion & apparel brand building limited drops, lookbooks, and strong brand identity."
-  ],
-  travel:[
-    "Travel Light",
-    "Legs · Map",
-    "Mobility, curated local experiences, events, and physical real-estate/space ventures in Zambia."
-  ],
-  legal:[
-    "Legal Light",
-    "Ground · Vault",
-    "Contracts, music/IP ownership protection, school licensing agreements, and business compliance templates."
-  ]
+  illuminum:["Illuminum","Brain · Workshop","AI & EdTech division building offline AI school software for Zambian private schools + internal AI systems."],
+  zalim:["Zalim","Face · Studio","Visual media, paper-cut/experimental animation, and short-form storytelling."],
+  records:["Light Records","Voice · Booth","Independent hip-hop label & music distribution (Martinda Marco), double-entendre breakdowns, and audience growth."],
+  fin:["Light Fin","Heart · Treasury","Lusaka Securities Exchange (LuSE) retail investor tools, stock screeners, and financial intelligence."],
+  maison:["Maison Lumière","Dressing · Wardrobe","Minimalist fashion & apparel drops with clean visual identity."],
+  travel:["Travel Light","Legs · Map","Events, mobility, and physical space/real-estate ventures in Zambia."],
+  legal:["Legal Light","Ground · Vault","Contracts, music/IP protection, school licensing agreements, and compliance."]
 };
 
 const PROVIDERS={
@@ -75,35 +47,21 @@ const PROVIDERS={
   custom:{label:"Custom OpenAI-Compatible",url:"",defaultModel:""}
 };
 
-// Strategic vision context for the Brain (NO plumbing obsession!)
-const VISION_CONTEXT=`NAVIOR STRATEGIC IDENTITY:
-NaviOr is a 7-division conglomerate being built from the ground up in Kitwe, Zambia by a sharp, resourceful founder (4th-year Economics student, builder, artist, and auditor).
-THE 7 DIVISIONS (NEVER MIX THEIR PRODUCTS TOGETHER):
-1. Illuminum (Brain): Offline AI tutor & school software for Zambian private schools + internal AI overseer systems.
-2. Light Records (Voice): Music label & distribution (Martinda Marco), hip-hop storytelling, double-entendre breakdowns, and audience growth.
-3. Zalim (Face): High-contrast visual media, animation, and viral content production.
-4. Light Fin (Heart): Lusaka Securities Exchange (LuSE) retail investor tools, stock screeners, and financial insights.
-5. Maison Lumière (Dressing): Minimalist fashion & apparel drops.
-6. Travel Light (Legs): Events, mobility, and real estate.
-7. Legal Light (Ground): Contracts, IP rights, and licensing agreements.
+const COGNITIVE_ARCHITECTURE=`HOW YOU THINK (4-STAGE HUMAN-BRAIN COGNITIVE LOOP):
+1. SENSORY GROUNDING: Anchor every thought in the founder's live "Sensory Reality" notes, completed wins, and current bottlenecks in Kitwe, Zambia. Never invent fake corporate bureaucracy.
+2. ASSOCIATIVE LINKING: Spot high-leverage bridges across awake NaviOr divisions (e.g. pairing Zalim visuals with Light Records releases, or Legal Light pilot contracts with Illuminum school outreach) without mashing products into Frankenstein hybrids.
+3. PREDICTION ERROR (LEARNING FROM REJECTIONS): Study the Rejected Tasks list as hard error signals. Anything resembling a rejected task—or generic AI filler like "build a lightweight analytics dashboard" or "manage staff contracts"—is a failure.
+4. EXECUTIVE PREFRONTAL FILTER: Internally generate 8 raw, unconventional moves (Default Mode), then ruthlessly eliminate the 5 weakest/most generic ones. Output ONLY the top 3 concrete, high-leverage actions a solo founder can execute immediately to get real users, listeners, demos, or cash flow.`;
 
-HOW YOU MUST THINK AS THE BRAIN:
-- Think like a high-agency startup founder & strategist at peak mental clarity—NOT a backend plumber.
-- Focus on REAL LEVERAGE: shipping customer-ready MVPs, getting first paying schools/clients, growing real listeners/users, creating irresistible demos, and building compounding assets.
-- Keep each division's domain pure (do NOT put Light Records songs inside school software or mash random tables together).
-- Assume lean, zero-bloat execution (local scripts, lightweight web apps, smart automation, guerrilla distribution in Zambia).
-- NEVER suggest internal database busywork (e.g., "move JSON between table A and table B") or generic academic/Bible summaries.`;
-
-// Technical stack context ONLY used by Chief of Staff when building code
 const TECH_CONTEXT=`EXECUTION STACK FOR CHIEF OF STAFF:
 - Kitwe, Zambia (Africa/Lusaka, UTC+2).
 - Android phone with Termux (Python 3 + requests + zoneinfo) & PC with VS Code.
 - Static web apps on GitHub Pages + Supabase REST API (tables: navior_rooms, navior_tasks) + Groq API + Buffer API.
-- Zero paid cloud servers (no AWS/Railway/Docker). Use clean Python 3 + requests + stdlib.`;
+- Zero paid cloud servers. Clean Python 3 + requests + stdlib.`;
 
 let S={illuminum:{awake:true}};
 try{S=JSON.parse(localStorage.getItem("navior"))||S}catch(e){}
-const room=k=>S[k]=Object.assign({awake:false,goal:"",tasks:[],ideas:[]},S[k]);
+const room=k=>S[k]=Object.assign({awake:false,goal:"",pulse:"",tasks:[],ideas:[],rejected:[]},S[k]);
 Object.keys(L).forEach(room);
 
 const app=document.getElementById("app");
@@ -131,7 +89,7 @@ function getRoomAI(k){
   return null;
 }
 
-async function callAI(k,systemPrompt,userPrompt,temp=0.8){
+async function callAI(k,systemPrompt,userPrompt,temp=0.85){
   const ai=getRoomAI(k);
   if(!ai)throw Error("No API key set in this room or Illuminum.");
   if(!ai.url)throw Error("Custom endpoint URL is missing.");
@@ -183,7 +141,11 @@ async function pullFromSupabase(silent=false){
       sbFetch("navior_rooms?select=*"),
       sbFetch("navior_tasks?select=*&order=created_at.asc")
     ]);
-    Object.keys(L).forEach(k=>{S[k]={awake:k==="illuminum",goal:"",tasks:[],ideas:[]}});
+    Object.keys(L).forEach(k=>{
+      const prevPulse=S[k]?.pulse||"";
+      const prevRej=S[k]?.rejected||[];
+      S[k]={awake:k==="illuminum",goal:"",pulse:prevPulse,tasks:[],ideas:[],rejected:prevRej};
+    });
     (rooms||[]).forEach(r=>{
       if(S[r.room_key]){
         S[r.room_key].awake=!!r.awake;
@@ -336,18 +298,26 @@ function open(k){
     return;
   }
 
-  // Goal section with manual input + Auto-Set Next Goal
+  // Sensory Reality Feed (grounding the Brain in live facts)
+  const pulseBox=el("div","","card");
+  pulseBox.append(el("b","Sensory Reality (What's actually happening now)"),el("p",s.pulse||"Nothing logged yet—tell the Brain what assets, songs, leads, or blockers exist right now.","muted"));
+  const pulseIn=el("textarea");pulseIn.rows=2;pulseIn.placeholder="e.g. SFTW Deluxe has 5 tracks ready; double-entendre bot works in Termux; 0 schools visited yet...";
+  pulseIn.value=s.pulse||"";
+  pulseBox.append(pulseIn,el("button","Update Reality","",()=>{s.pulse=pulseIn.value.trim();redo()}));
+  app.append(pulseBox);
+
+  // Goal section with Auto-Set Next Goal
   const goalField=field("Set the goal",async v=>{s.goal=v;redo();await syncRoom(k)});
   const autoGoal=el("button","Auto-Set Next Goal","",async()=>{
-    autoGoal.disabled=true;autoGoal.textContent="Thinking of next sprint…";
+    autoGoal.disabled=true;autoGoal.textContent="Setting next sprint…";
     const done=s.tasks.filter(t=>t.state==="done").map(t=>t.text).join("; ")||"none yet";
     const active=s.tasks.filter(t=>t.state!=="done").map(t=>t.text).join("; ")||"none";
     try{
       const g=await callAI(
         k,
-        VISION_CONTEXT+`\n\nYou are the Goal Strategist for "${L[k][0]}" (${L[k][2]}). Write ONE sharp, high-leverage sprint goal (1-2 sentences) that moves ${L[k][0]} closer to real users, traction, or revenue. Never mix in other divisions' products. Return ONLY the goal sentence.`,
-        `Division: ${L[k][0]}\nCurrent Goal: ${s.goal||"none"}\nCompleted: ${done}\nActive: ${active}`,
-        0.7
+        COGNITIVE_ARCHITECTURE+`\n\nYou are the Goal Strategist for "${L[k][0]}" (${L[k][2]}). Write ONE sharp, high-leverage sprint goal (1-2 sentences) grounded in the founder's live Sensory Reality. Return ONLY the goal sentence.`,
+        `Division: ${L[k][0]}\nLive Sensory Reality: ${s.pulse||"none"}\nCurrent Goal: ${s.goal||"none"}\nCompleted: ${done}\nActive: ${active}`,
+        0.75
       );
       s.goal=g.replace(/^["']|["']$/g,"");
       redo();await syncRoom(k);
@@ -390,6 +360,11 @@ function open(k){
     }));
     li.append(el("button",t.state=="suggest"?"Reject":"Delete","",async()=>{
       const [removed]=s.tasks.splice(i,1);
+      if(t.state=="suggest"){
+        s.rejected=s.rejected||[];
+        s.rejected.unshift(removed.text);
+        s.rejected=s.rejected.slice(0,12);
+      }
       redo();await deleteTaskDB(removed.id);
     }));
     u.append(li);
@@ -409,6 +384,15 @@ function open(k){
     d.append(li);
   });
   app.append(d,field("Save an idea",async v=>{s.ideas.push(v);redo();await syncRoom(k)}));
+
+  if((s.rejected||[]).length){
+    const rejDet=el("details");
+    rejDet.append(el("summary",`Prediction Error Log (${s.rejected.length} rejected patterns avoided)`));
+    const ul=el("ul");
+    s.rejected.forEach(r=>ul.append(el("li",r,"muted")));
+    rejDet.append(ul,el("button","Clear Rejection Memory","",()=>{s.rejected=[];redo()}));
+    app.append(rejDet);
+  }
 }
 
 function roomBrain(k,s,redo){
@@ -471,15 +455,13 @@ function roomBrain(k,s,redo){
   const msg=el("p","","muted");
   const btnRow=el("div","","tools");
 
-  // 1. Brainstorm Ideas (pure creative & strategic divergence into Ideas list)
   const ideaBtn=el("button","Brainstorm 3 Big Ideas","",async()=>{
-    ideaBtn.disabled=true;msg.textContent="Brainstorming bold plays…";
-    const existingIdeas=s.ideas.join(" | ")||"none";
+    ideaBtn.disabled=true;msg.textContent="Default Mode: sparking unconventional connections…";
     try{
       const c=await callAI(
         k,
-        VISION_CONTEXT+`\n\nYou are the Creative & Strategic Brain for "${L[k][0]}" (${L[k][2]}). Brainstorm 3 bold, original, high-leverage product features, distribution hacks, or revenue ideas that push "${L[k][0]}" forward in Zambia. Focus on real-world value for customers—NOT internal database scripts. Return ONLY a JSON array of 3 punchy idea strings (1-2 sentences each).`,
-        `Division: ${L[k][0]}\nGoal: ${s.goal||"Build and grow "+L[k][0]}\nExisting Ideas: ${existingIdeas}`,
+        COGNITIVE_ARCHITECTURE+`\n\nYou are in Default Mode (creative associative brainstorming) for "${L[k][0]}" (${L[k][2]}). Connect the founder's live Sensory Reality with opportunities across NaviOr to spark 3 bold, original growth, product, or distribution ideas. Avoid anything similar to the Rejected list. Return ONLY a JSON array of 3 punchy strings.`,
+        `Division: ${L[k][0]}\nGoal: ${s.goal||"Grow "+L[k][0]}\nLive Sensory Reality: ${s.pulse||"none"}\nExisting Ideas: ${s.ideas.join(" | ")||"none"}\nRejected Flops (DO NOT REPEAT): ${(s.rejected||[]).join(" | ")||"none"}`,
         0.95
       );
       const start=c.indexOf("["),end=c.lastIndexOf("]");
@@ -491,22 +473,18 @@ function roomBrain(k,s,redo){
     }catch(e){msg.textContent="Brainstorm error: "+e.message;ideaBtn.disabled=false}
   });
 
-  // 2. Make Tasks (high-leverage execution tasks that actually move the needle)
   const taskBtn=el("button","Make 3 High-Impact Tasks","gold",async()=>{
     if(!s.goal){msg.textContent="Set a goal (or tap Auto-Set Next Goal) first.";return}
-    taskBtn.disabled=true;msg.textContent="Thinking at peak clarity…";
-    const world=Object.keys(L).map(rk=>`${L[rk][0]} [${S[rk].awake?"awake":"asleep"}]: goal="${S[rk].goal||"none"}", tasks=${S[rk].tasks.map(t=>t.text).join("; ")||"none"}`).join("\n");
+    taskBtn.disabled=true;msg.textContent="Diverging 8 ideas → filtering down to top 3…";
+    const world=Object.keys(L).map(rk=>`${L[rk][0]} [${S[rk].awake?"awake":"asleep"}]: goal="${S[rk].goal||"none"}", pulse="${S[rk].pulse||"none"}", tasks=${S[rk].tasks.map(t=>t.text).join("; ")||"none"}`).join("\n");
     try{
       const c=await callAI(
         k,
-        VISION_CONTEXT+`\n\nYou are the Brain of "${L[k][0]}" (${L[k][2]}). Generate 3 concrete, high-leverage tasks that directly advance "${L[k][0]}"'s goal and put real product, content, or value in front of real people.
-STRICT QUALITY BAR:
-- Every task must either build a user-facing product/feature, create a real growth/distribution asset, or unlock revenue/users.
-- NEVER suggest moving JSON between Supabase tables, Service Worker boilerplate, or mixing one division's content into another division.
-- Keep each task crisp, specific, and immediately actionable (1-2 sentences).
-Reply ONLY with a JSON array of 3 strings.`,
-        `Division: ${L[k][0]}\nGoal: ${s.goal}\nSaved Ideas: ${s.ideas.join("; ")||"none"}\n\nEcosystem Snapshot:\n${world}`,
-        0.8
+        COGNITIVE_ARCHITECTURE+`\n\nYou are the Brain of "${L[k][0]}" (${L[k][2]}).
+Execute your 4-stage loop internally, then output ONLY the final JSON array of 3 winning task strings.
+Each task MUST name a real asset, channel, or target from the founder's Sensory Reality and produce real forward momentum—never generic startup buzzwords or anything resembling the Rejected list.`,
+        `Division: ${L[k][0]}\nGoal: ${s.goal}\nLive Sensory Reality: ${s.pulse||"none"}\nSaved Ideas: ${s.ideas.join("; ")||"none"}\nRejected Flops (ERROR SIGNALS - DO NOT REPEAT): ${(s.rejected||[]).join(" | ")||"none"}\n\nFull Body State:\n${world}`,
+        0.85
       );
       const start=c.indexOf("["),end=c.lastIndexOf("]");
       if(start===-1||end===-1)throw Error("No JSON list returned");
@@ -551,7 +529,7 @@ function chiefOfStaff(s,redo){
       lastSpec=await callAI(
         "illuminum",
         TECH_CONTEXT+"\n\nYou are the Chief of Staff inside Illuminum. Turn the approved task into a crisp, practical execution package:\n1) 3-4 concrete build/launch steps\n2) Exact code, script, or template needed to ship it immediately on phone/Termux/PC. Zero fluff, zero paid cloud servers.",
-        `Task: ${chosen.text}\nTarget Division: ${L[targetSel.value][0]} (${L[targetSel.value][2]})`,
+        `Task: ${chosen.text}\nTarget Division: ${L[targetSel.value][0]} (${L[targetSel.value][2]})\nLive Reality: ${S[targetSel.value].pulse||"none"}`,
         0.5
       );
       out.className="reply";out.textContent=lastSpec;
@@ -596,12 +574,12 @@ function assistant(){
     go.disabled=true;out.className="muted";out.textContent="Thinking…";
     const summary=Object.keys(L).map(k=>{
       const s=S[k];
-      return `${L[k][0]} (${L[k][1]}) [${s.awake?"AWAKE":"ASLEEP"}]: Goal="${s.goal||"none"}", Tasks=${JSON.stringify(s.tasks)}, Ideas=${JSON.stringify(s.ideas)}`;
+      return `${L[k][0]} (${L[k][1]}) [${s.awake?"AWAKE":"ASLEEP"}]: Pulse="${s.pulse||"none"}", Goal="${s.goal||"none"}", Tasks=${JSON.stringify(s.tasks)}, Ideas=${JSON.stringify(s.ideas)}`;
     }).join("\n");
     try{
       const reply=await callAI(
         "illuminum",
-        VISION_CONTEXT+"\n\nYou are NaviOr Assistant, strategic advisor to Matinda in Kitwe, Zambia. Give sharp, honest, high-leverage advice. No walls of text.",
+        COGNITIVE_ARCHITECTURE+"\n\nYou are NaviOr Assistant, strategic advisor to Matinda in Kitwe, Zambia. Give sharp, honest, high-leverage advice. No walls of text.",
         `Current NaviOr Body State:\n${summary}\n\nQuestion: ${q}`,
         0.7
       );
