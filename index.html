@@ -43,16 +43,27 @@ const L={
 
 const PROVIDERS={
   groq:{label:"Groq",url:"https://api.groq.com/openai/v1/chat/completions",defaultModel:"openai/gpt-oss-120b"},
-  openai:{label:"OpenAI",url:"https://api.openai.com/openai/v1/chat/completions",defaultModel:"gpt-4o-mini"},
+  openai:{label:"OpenAI",url:"https://api.openai.com/v1/chat/completions",defaultModel:"gpt-4o-mini"},
   openrouter:{label:"OpenRouter",url:"https://openrouter.ai/api/v1/chat/completions",defaultModel:"meta-llama/llama-3.3-70b-instruct:free"},
   custom:{label:"Custom OpenAI-Compatible",url:"",defaultModel:""}
 };
+
+const LOCAL_CONTEXT=`LOCATION & REALITY:
+- Based in Kitwe, Copperbelt Province, Zambia (UTC+2, ZMW currency).
+- Ground every decision in Zambian realities: mobile data constraints, local channels (Facebook Groups, WhatsApp, YouTube, GitHub Pages, Netlify, Supabase), local audiences, and zero paid cloud/ads budget.
+- Never assume foreign payment gateways, paid SaaS subscriptions, or big-label teams.`;
+
+const ANTI_HALLUCINATION_FILTER=`ANTI-HALLUCINATION RULES (hard fail if broken):
+- NEVER invent email addresses (no submit@..., info@..., hello@...), social handles (@...), phone numbers, URLs, domains, base64 strings, or fake names.
+- If a contact detail, handle, or link is needed and NOT in the context below, write [YOUR REAL EMAIL] or [YOUR REAL LINK] as a placeholder — never fabricate one.
+- NEVER assume weekly drops, staff, studios, or budgets that are not stated in "What is happening now".
+- Every claim or tool mentioned in a task MUST come directly from the RESEARCH BRIEF or TECH CONTEXT below.`;
 
 const COGNITIVE_ARCHITECTURE=`WHAT NAVIOR IS: "Navi" (prophet) + "Or" (light). One creative ecosystem of seven lights working as one body, founded by Martinda in Zambia.
 THE BODY:
 ${Object.values(L).map(x=>`- ${x[0]} (${x[1].split(" · ")[0]}): ${x[2]}`).join("\n")}
 You are one part of this body. Each light is independent, with its own purpose and goal, and interconnected: it may ask another light for help, but it does its own job.
-REALITY: one student with a phone and a PC, very little money. The seven lights are the long vision; most do not exist yet. What exists is a NaviOr app that generates and executes tasks.
+REALITY: one student with a phone and a PC, very little money. The seven lights are the long vision; most do not exist yet. What exists is a NaviOr app that researches, generates, and executes tasks.
 HOW YOU THINK:
 1. Start from this room's goal and what is happening now (Pulse). Do not drift into another light's work unless this room or the goal calls for it.
 2. Never invent tools, products, APIs, URLs, base64 images, money, staff or contacts. If something does not exist yet, the task is to take the first real step to build it.
@@ -60,12 +71,11 @@ HOW YOU THINK:
 4. Never repeat or paraphrase rejected, done or open items.`;
 
 const TASK_RULES=`TASK GENERATION CONTRACT (strict):
-- Return ONLY a JSON array of exactly 3 strings. No markdown, no intro, no numbering.
+- Return ONLY a JSON array of 3 strings. No markdown, no intro, no numbering.
 - Every task must follow: [Action verb] + [exact object/file/count] + [where/tool] + [checkable finish line].
 - Under 25 words, doable in under 60 minutes on a phone or PC with zero budget.
 - BANNED verbs/fluff: "brainstorm", "explore", "consider", "plan", "research options", "create a strategy", "leverage", "optimize", "build a full".
-- BANNED hallucinations: never invent fake URLs, base64 strings, APIs, clients, funds, or tools not in this prompt.
-- Anchor strictly on the GAP between "What is happening now" and "Goal". Skip anything already in Done, Open, or Rejected (even reworded).`;
+- Anchor strictly on the GAP between "What is happening now" and "Goal", informed by the RESEARCH BRIEF. Skip anything already in Done, Open, or Rejected (even reworded).`;
 
 const TECH_CONTEXT=`EXECUTION STACK:
 - Kitwe, Zambia (Africa/Lusaka, UTC+2).
@@ -340,20 +350,31 @@ function open(k){
     return parsed.map(x=>String(x).trim()).filter(Boolean).slice(0,3);
   };
 
-  const critic=async items=>{
-    const sys=COGNITIVE_ARCHITECTURE+`\n\nYOU ARE A STRICT TASK CRITIC.
-Evaluate each candidate against this room's Goal, Pulse, Done, Open, and Rejected lists.
+  const verifyNoFakeData=text=>{
+    const bad=/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}|@[a-zA-Z0-9_]{3,}|https?:\/\/file\.io|base64|iVBOR/i;
+    return !bad.test(text);
+  };
+
+  const critic=async(items,researchText)=>{
+    const sys=COGNITIVE_ARCHITECTURE+"\n\n"+LOCAL_CONTEXT+"\n\n"+ANTI_HALLUCINATION_FILTER+`\n\nYOU ARE A STRICT ANTI-HALLUCINATION CRITIC.
+Evaluate each candidate against this room's Goal, Pulse, Research Brief, Done, Open, and Rejected lists.
 REJECT an item if it:
 1. Drifts into another light's domain.
 2. Repeats or paraphrases anything in Done, Open, or Rejected.
 3. Uses vague verbs (brainstorm, explore, plan, think about) or has no verifiable finish line.
 4. Requires money, missing staff, unbuilt tools, or more than 1 hour.
-5. Invents fake URLs, base64 strings, assets, or contacts.
-Rewrite surviving items to be tighter and sharper (under 22 words each).
+5. Invents fake URLs, emails, handles, base64 strings, stats, or contacts not in the Research Brief.
+Rewrite surviving items to be sharper (under 22 words each) and grounded in the Research Brief.
 Return ONLY a JSON array of surviving strings. Return [] if none pass.`;
-    const c=await callAI(k,sys,facts()+"\n\nCANDIDATES:\n"+JSON.stringify(items),0.1,"tasks");
-    const a=parseList(c);
-    if(!a.length)throw Error("The critic rejected all candidates. Tighten your Goal or 'What is happening now' and retry.");
+    const c=await callAI(
+      k,
+      sys,
+      facts()+"\n\nRESEARCH BRIEF:\n"+(researchText||"none")+"\n\nCANDIDATES:\n"+JSON.stringify(items),
+      0.1,
+      "tasks"
+    );
+    const a=parseList(c).filter(verifyNoFakeData);
+    if(!a.length)throw Error("Anti-hallucination filter rejected all tasks. Tighten your Goal or Pulse and retry.");
     return a;
   };
 
@@ -365,8 +386,8 @@ Return ONLY a JSON array of surviving strings. Return [] if none pass.`;
     try{
       const out=await callAI(
         k,
-        COGNITIVE_ARCHITECTURE+"\n\n"+TECH_CONTEXT+
-        "\n\nEXECUTE THIS TASK NOW. Produce the actual usable deliverable (code, script, copy, checklist, or exact steps). Zero fluff, zero fake URLs, zero base64 strings. If you need input from the user, ask 1 crisp question at the end.",
+        COGNITIVE_ARCHITECTURE+"\n\n"+LOCAL_CONTEXT+"\n\n"+ANTI_HALLUCINATION_FILTER+"\n\n"+TECH_CONTEXT+
+        "\n\nEXECUTE THIS TASK NOW. Produce the actual usable deliverable (code, script, copy, checklist, or exact steps). Zero fluff, zero fake URLs, zero fake emails/handles, zero base64 strings. If you need input from the user, ask 1 crisp question at the end.",
         facts()+"\n\nTASK TO EXECUTE:\n"+t.text,
         0.4,"tasks"
       );
@@ -387,7 +408,7 @@ Return ONLY a JSON array of surviving strings. Return [] if none pass.`;
     now.onchange=async()=>{s.pulse=now.value.trim();await syncRoom(k)};
     box.append(
       field("Set the goal",async v=>{s.goal=v;redo();await syncRoom(k)},"Set"),
-      run("Auto-set goal","","Setting…",async()=>{s.goal=await callAI(k,COGNITIVE_ARCHITECTURE+"\nWrite ONE sprint goal in one sentence. Return only the goal.",facts(),0.6,"tasks");await syncRoom(k)}),
+      run("Auto-set goal","","Setting…",async()=>{s.goal=await callAI(k,COGNITIVE_ARCHITECTURE+"\n"+LOCAL_CONTEXT+"\nWrite ONE sprint goal in one sentence. Return only the goal.",facts(),0.6,"tasks");await syncRoom(k)}),
       now
     );
     app.append(box);
@@ -428,15 +449,28 @@ Return ONLY a JSON array of surviving strings. Return [] if none pass.`;
         await upsertTask(k,t);
         runTaskNow(t);
       },"Push & Run"),
-      run("Generate tasks","gold","Making tasks…",async()=>{
+      run("Generate tasks","gold","1/3 Researching Kitwe context…",async()=>{
         if(!s.goal)throw Error("Set a goal first.");
+        const researchBrief=await callAI(
+          k,
+          COGNITIVE_ARCHITECTURE+"\n\n"+LOCAL_CONTEXT+"\n\n"+ANTI_HALLUCINATION_FILTER+
+          "\n\nYOUR JOB IS RESEARCH ONLY. Search for practical, current facts relevant to this room's Goal in Kitwe / Zambia. Return concise bullet points under 200 words with real source names/links if found. Explicitly state what you could NOT confirm. Never invent emails, handles, or URLs.",
+          `Division: ${L[k][0]} (${L[k][2]})\nGoal: ${s.goal}\nWhat is happening now: ${s.pulse||"none"}\nLocation: Kitwe, Zambia`,
+          0.2,"research",true
+        );
+        s.research=researchBrief;
+        await syncRoom(k);
+
+        msg.textContent="2/3 Deciding tasks from research…";
         const raw=await callAI(
           k,
-          COGNITIVE_ARCHITECTURE+"\n\n"+TASK_RULES,
-          facts()+"\n\nGenerate the next 3 concrete tasks that move Pulse closer to Goal.",
-          0.55,"tasks"
+          COGNITIVE_ARCHITECTURE+"\n\n"+LOCAL_CONTEXT+"\n\n"+ANTI_HALLUCINATION_FILTER+"\n\n"+TASK_RULES,
+          facts()+"\n\nFRESH RESEARCH BRIEF (use this to decide the tasks):\n"+researchBrief+"\n\nBased strictly on the research brief and the gap between Pulse and Goal, generate the next 3 concrete tasks.",
+          0.45,"tasks"
         );
-        const a=await critic(parseList(raw));
+
+        msg.textContent="3/3 Filtering hallucinations…";
+        const a=await critic(parseList(raw),researchBrief);
         for(const x of a){const t={id:uid(),text:x,state:"suggest",result:""};s.tasks.push(t);await upsertTask(k,t)}
       })
     );
@@ -455,15 +489,16 @@ Return ONLY a JSON array of surviving strings. Return [] if none pass.`;
       run("Research","","Searching…",async()=>{
         s.research=await callAI(
           k,
-          COGNITIVE_ARCHITECTURE+"\nYOUR JOB NOW IS RESEARCH ONLY. The goal is typed on a phone with typos: work out the most likely meaning, say it in one line, and never refuse for spelling. Search for practical facts focused on Zambia. Under 200 words, with source links. Say what you could not confirm.",
+          COGNITIVE_ARCHITECTURE+"\n"+LOCAL_CONTEXT+"\n"+ANTI_HALLUCINATION_FILTER+
+          "\nYOUR JOB NOW IS RESEARCH ONLY. The goal is typed on a phone with typos: work out the most likely meaning, say it in one line, and never refuse for spelling. Search for practical facts focused on Zambia. Under 200 words, with source links. Say what you could not confirm.",
           `Room: ${L[k][0]} (${L[k][2]})\nGoal: ${s.goal||L[k][2]}\nNow: ${s.pulse||"none"}`,
           0.3,"research",true
         );
         tab="Memory";
       }),
       run("Generate ideas","gold","Thinking…",async()=>{
-        const raw=await callAI(k,COGNITIVE_ARCHITECTURE+"\nReturn ONLY a JSON array of 3 concise, grounded idea strings.",facts(),0.8,"ideas");
-        (await critic(parseList(raw))).forEach(x=>s.ideas.push(x));
+        const raw=await callAI(k,COGNITIVE_ARCHITECTURE+"\n"+LOCAL_CONTEXT+"\n"+ANTI_HALLUCINATION_FILTER+"\nReturn ONLY a JSON array of 3 concise, grounded idea strings.",facts(),0.75,"ideas");
+        (await critic(parseList(raw),s.research||"")).forEach(x=>s.ideas.push(x));
         await syncRoom(k);
       })
     );
@@ -513,7 +548,7 @@ function chiefOfStaff(s,redo){
     try{
       lastSpec=await callAI(
         "illuminum",
-        TECH_CONTEXT+"\n\nYou are the Chief of Staff inside Illuminum. Turn the approved task into a crisp, practical execution package:\n1) 3-4 concrete build/launch steps\n2) Exact code, script, or template needed to ship it immediately on phone/Termux/PC. Zero fluff, zero paid cloud servers.",
+        TECH_CONTEXT+"\n"+LOCAL_CONTEXT+"\n"+ANTI_HALLUCINATION_FILTER+"\n\nYou are the Chief of Staff inside Illuminum. Turn the approved task into a crisp, practical execution package:\n1) 3-4 concrete build/launch steps\n2) Exact code, script, or template needed to ship it immediately on phone/Termux/PC. Zero fluff, zero paid cloud servers.",
         `Task: ${chosen.text}\nTarget Division: ${L[targetSel.value][0]} (${L[targetSel.value][2]})\nLive Reality: ${S[targetSel.value].pulse||"none"}`,
         0.4,"tasks"
       );
@@ -564,7 +599,7 @@ function assistant(){
     try{
       const reply=await callAI(
         "illuminum",
-        COGNITIVE_ARCHITECTURE+"\n\nYou are NaviOr Assistant, strategic advisor to Matinda in Kitwe, Zambia. Give sharp, honest, high-leverage advice. No walls of text.",
+        COGNITIVE_ARCHITECTURE+"\n"+LOCAL_CONTEXT+"\n"+ANTI_HALLUCINATION_FILTER+"\n\nYou are NaviOr Assistant, strategic advisor to Matinda in Kitwe, Zambia. Give sharp, honest, high-leverage advice. No walls of text.",
         `Current NaviOr Body State:\n${summary}\n\nQuestion: ${q}`,
         0.6,"tasks"
       );
