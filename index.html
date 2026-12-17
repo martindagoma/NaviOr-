@@ -284,7 +284,7 @@ function open(k){
   }else if(tab==="Ideas"){
     s.ideas.forEach((x,i)=>{const li=el("li",x);li.append(el("br"),el("button","Turn into task","",async()=>{const t={id:uid(),text:x,state:"todo",result:""};s.tasks.push(t);redo();await upsertTask(k,t)}),el("button","Delete","",async()=>{s.ideas.splice(i,1);redo();await syncRoom(k)}));u.append(li)});
     app.append(field("Save an idea",async v=>{s.ideas.push(v);redo();await syncRoom(k)}),
-      run("Research","","Searching…",async()=>{s.research=await callAI(k,"Research what is really on the ground for this goal, focused on Zambia. Under 200 words, with source links. Say what you could not confirm.",`Goal: ${s.goal||L[k][2]}\nNow: ${s.pulse||"none"}`,0.3,"research",true);tab="Memory"}),
+      run("Research","","Searching…",async()=>{s.research=await callAI(k,COGNITIVE_ARCHITECTURE+"\nYOUR JOB NOW IS RESEARCH ONLY. The goal is typed on a phone with typos: work out the most likely meaning, say it in one line, and never refuse for spelling. You are not being asked to build or post anything. Search for practical facts that help, focused on Zambia. Under 200 words, with source links. Say what you could not confirm.",`Room: ${L[k][0]} (${L[k][2]})\nGoal: ${s.goal||L[k][2]}\nNow: ${s.pulse||"none"}`,0.3,"research",true);tab="Memory"}),
       run("Generate ideas","gold","Thinking…",async()=>{(await critic(list(await callAI(k,COGNITIVE_ARCHITECTURE+"\nReturn ONLY a JSON array of 3 idea strings, grounded in the research.",facts(),0.95)))).forEach(x=>s.ideas.push(x));await syncRoom(k)}));
   }else{
     u.append(el("li","Research: "+(s.research||"none yet"),"reply"));s.rejected.forEach(r=>u.append(el("li","Rejected: "+r,"muted")));
