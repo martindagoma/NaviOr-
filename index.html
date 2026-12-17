@@ -12,6 +12,7 @@ h1,h2,.part b{font-family:Georgia,serif;font-weight:400}h1{margin:0;font-size:2r
 .row{display:flex;gap:10px;width:100%;justify-content:center}
 button,input,textarea,select{font:inherit;border-radius:12px;border:1px solid #27272a;background:#111114;color:inherit;padding:10px 12px}
 button{cursor:pointer}
+button:disabled{opacity:.5;cursor:not-allowed}
 .part{width:48%;opacity:.5}.part b{display:block;font-size:1.05rem}.part small{color:#a1a1aa}
 .part.awake{opacity:1;border-color:#ffd36b;background:#14130e;box-shadow:0 0 20px #ffd36b33}
 .head{border-radius:50%;width:150px;height:150px}.legs,.ground{width:70%}.ground{width:100%}
@@ -23,10 +24,10 @@ li button,li select{width:auto;margin:6px 6px 0 0;padding:6px 10px}
 .tools button{width:auto}
 .muted{color:#a1a1aa;font-size:.9rem}
 .reply{background:#111114;border:1px solid #27272a;border-radius:12px;padding:12px;margin-top:10px;white-space:pre-wrap;font-size:.92rem;overflow-x:auto}
-.sendbox{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px;padding:8px;background:#111114;border:1px solid #27272a;border-radius:12px}
 .card{background:#111114;border:1px solid #27272a;border-radius:14px;padding:14px;margin:14px 0}
 .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.78rem;border:1px solid #27272a;color:#a1a1aa}
 .badge.live{border-color:#22c55e66;color:#4ade80}
+.badge.work{border-color:#ffd36b66;color:#ffd36b}
 details summary{cursor:pointer;color:#ffd36b;font-size:.92rem;margin:6px 0}
 </style></head><body><main id="app"></main>
 <script>
@@ -42,7 +43,7 @@ const L={
 
 const PROVIDERS={
   groq:{label:"Groq",url:"https://api.groq.com/openai/v1/chat/completions",defaultModel:"openai/gpt-oss-120b"},
-  openai:{label:"OpenAI",url:"https://api.openai.com/v1/chat/completions",defaultModel:"gpt-4o-mini"},
+  openai:{label:"OpenAI",url:"https://api.openai.com/openai/v1/chat/completions",defaultModel:"gpt-4o-mini"},
   openrouter:{label:"OpenRouter",url:"https://openrouter.ai/api/v1/chat/completions",defaultModel:"meta-llama/llama-3.3-70b-instruct:free"},
   custom:{label:"Custom OpenAI-Compatible",url:"",defaultModel:""}
 };
@@ -51,22 +52,30 @@ const COGNITIVE_ARCHITECTURE=`WHAT NAVIOR IS: "Navi" (prophet) + "Or" (light). O
 THE BODY:
 ${Object.values(L).map(x=>`- ${x[0]} (${x[1].split(" · ")[0]}): ${x[2]}`).join("\n")}
 You are one part of this body. Each light is independent, with its own purpose and goal, and interconnected: it may ask another light for help, but it does its own job.
-REALITY: one student with a phone and a PC, very little money. The seven lights are the long vision; most do not exist yet. What exists is a NaviOr app that suggests tasks.
+REALITY: one student with a phone and a PC, very little money. The seven lights are the long vision; most do not exist yet. What exists is a NaviOr app that generates and executes tasks.
 HOW YOU THINK:
-1. Start from this room's goal and what is happening now. Do not drift into another light's work, especially music, unless this room or the goal calls for it.
-2. Never invent tools, products, APIs, money, staff or contacts. If something does not exist yet, the task is to take the first step to build it.
-3. A task is ONE action, under 1 hour, under 25 words, with a result that can be checked.
-4. Never repeat rejected, done or open items.`;
+1. Start from this room's goal and what is happening now (Pulse). Do not drift into another light's work unless this room or the goal calls for it.
+2. Never invent tools, products, APIs, URLs, base64 images, money, staff or contacts. If something does not exist yet, the task is to take the first real step to build it.
+3. A task is ONE concrete action, under 1 hour, under 25 words, with a result that can be checked.
+4. Never repeat or paraphrase rejected, done or open items.`;
 
-const TECH_CONTEXT=`EXECUTION STACK FOR CHIEF OF STAFF:
+const TASK_RULES=`TASK GENERATION CONTRACT (strict):
+- Return ONLY a JSON array of exactly 3 strings. No markdown, no intro, no numbering.
+- Every task must follow: [Action verb] + [exact object/file/count] + [where/tool] + [checkable finish line].
+- Under 25 words, doable in under 60 minutes on a phone or PC with zero budget.
+- BANNED verbs/fluff: "brainstorm", "explore", "consider", "plan", "research options", "create a strategy", "leverage", "optimize", "build a full".
+- BANNED hallucinations: never invent fake URLs, base64 strings, APIs, clients, funds, or tools not in this prompt.
+- Anchor strictly on the GAP between "What is happening now" and "Goal". Skip anything already in Done, Open, or Rejected (even reworded).`;
+
+const TECH_CONTEXT=`EXECUTION STACK:
 - Kitwe, Zambia (Africa/Lusaka, UTC+2).
 - Android phone with Termux (Python 3 + requests + zoneinfo) & PC with VS Code.
-- Static web apps on GitHub Pages + Supabase REST API (tables: navior_rooms, navior_tasks) + Groq API + Buffer API.
+- Static web apps on GitHub Pages / Netlify + Supabase REST API (tables: navior_rooms, navior_tasks) + Groq API + Buffer API.
 - Zero paid cloud servers. Clean Python 3 + requests + stdlib.`;
 
 let S={illuminum:{awake:true}};
 try{S=JSON.parse(localStorage.getItem("navior"))||S}catch(e){}
-const room=k=>S[k]=Object.assign({awake:false,goal:"",pulse:"",tasks:[],ideas:[],rejected:[]},S[k]);
+const room=k=>S[k]=Object.assign({awake:false,goal:"",pulse:"",research:"",tasks:[],ideas:[],rejected:[]},S[k]);
 Object.keys(L).forEach(room);
 
 const app=document.getElementById("app");
@@ -79,23 +88,39 @@ let syncNote="Local mode";
 function saveLocal(){try{localStorage.setItem("navior",JSON.stringify(S))}catch(e){}}
 function el(t,text,cls,fn){const e=document.createElement(t);if(text!==undefined&&text!==null)e.textContent=text;if(cls)e.className=cls;if(fn)e.onclick=fn;return e}
 
-const AI={groq:["Groq","openai/gpt-oss-120b","https://api.groq.com/openai/v1/chat/completions"],gemini:["Gemini","gemini-3.5-flash-lite","https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"],claude:["Claude","claude-haiku-5-5","https://api.anthropic.com/v1/messages"],grok:["Grok","","https://api.x.ai/v1/chat/completions"],openrouter:["OpenRouter",PROVIDERS.openrouter.defaultModel,PROVIDERS.openrouter.url]};
+const AI={
+  groq:["Groq","openai/gpt-oss-120b","https://api.groq.com/openai/v1/chat/completions"],
+  gemini:["Gemini","gemini-2.5-flash-lite","https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"],
+  claude:["Claude","claude-haiku-4-5-20251001","https://api.anthropic.com/v1/messages"],
+  grok:["Grok","","https://api.x.ai/v1/chat/completions"],
+  openrouter:["OpenRouter",PROVIDERS.openrouter.defaultModel,PROVIDERS.openrouter.url]
+};
 const ROLES={research:"Research AI",ideas:"Ideas AI",tasks:"Tasks AI"};
-// carry over keys saved by the old version
+
 ["illuminum",...Object.keys(L)].forEach(k=>{const key=get(`navior-ai-key-${k}`),p=get(`navior-ai-prov-${k}`)||"groq";if(key&&AI[p]&&!get("navior-key-"+p))set("navior-key-"+p,key)});
 if(get("navior-key")&&!get("navior-key-groq"))set("navior-key-groq",get("navior-key"));
+
 const provOf=(k,role)=>get(`navior-role-${k}-${role}`)||"groq";
 function getRoomAI(k,role="ideas"){const p=provOf(k,role),key=get("navior-key-"+p);return key?{p,key,model:get("navior-model-"+p)||AI[p][1],url:AI[p][2]}:null}
-async function post(url,headers,body){const r=await fetch(url,{method:"POST",headers:Object.assign({"Content-Type":"application/json"},headers),body:JSON.stringify(body)});const raw=await r.text();if(!r.ok)throw Error(r.status+" "+raw.slice(0,200));return JSON.parse(raw)}
-async function callAI(k,system,user,temp=0.85,role="ideas",search=false){
+async function post(url,headers,body){
+  const r=await fetch(url,{method:"POST",headers:Object.assign({"Content-Type":"application/json"},headers),body:JSON.stringify(body)});
+  const raw=await r.text();
+  if(!r.ok)throw Error(r.status+" "+raw.slice(0,200));
+  return JSON.parse(raw);
+}
+async function callAI(k,system,user,temp=0.7,role="ideas",search=false){
   const ai=getRoomAI(k,role);if(!ai)throw Error("Add a "+AI[provOf(k,role)][0]+" key in Settings.");
   if(!ai.model)throw Error("Add a model name for "+AI[ai.p][0]+" in Settings.");
-  if(ai.p==="claude"){const body={model:ai.model,max_tokens:1500,system,messages:[{role:"user",content:user}]};
+  if(ai.p==="claude"){
+    const body={model:ai.model,max_tokens:1500,system,messages:[{role:"user",content:user}]};
     if(search)body.tools=[{type:"web_search_20250305",name:"web_search",max_uses:3}];
     const j=await post(ai.url,{"x-api-key":ai.key,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},body);
-    return j.content.filter(c=>c.type==="text").map(c=>c.text).join("").trim()}
-  if(ai.p==="gemini"&&search){const j=await post("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent",{"x-goog-api-key":ai.key},{systemInstruction:{parts:[{text:system}]},contents:[{parts:[{text:user}]}],tools:[{google_search:{}}]});
-    return j.candidates[0].content.parts.map(c=>c.text||"").join("").trim()}
+    return j.content.filter(c=>c.type==="text").map(c=>c.text).join("").trim();
+  }
+  if(ai.p==="gemini"&&search){
+    const j=await post("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent",{"x-goog-api-key":ai.key},{systemInstruction:{parts:[{text:system}]},contents:[{parts:[{text:user}]}],tools:[{google_search:{}}]});
+    return j.candidates[0].content.parts.map(c=>c.text||"").join("").trim();
+  }
   const body={model:ai.model,temperature:temp,messages:[{role:"system",content:system},{role:"user",content:user}]};
   if(search&&ai.p==="groq")body.tools=[{type:"browser_search"}];
   const j=await post(ai.url,{Authorization:"Bearer "+ai.key},body);
@@ -107,14 +132,9 @@ function sbCfg(){
   const key=get("navior-sb-key");
   return url&&key?{url,key}:null;
 }
-
 async function sbFetch(path,opts={}){
   const cfg=sbCfg();if(!cfg)return null;
-  const headers=Object.assign({
-    apikey:cfg.key,
-    Authorization:"Bearer "+cfg.key,
-    "Content-Type":"application/json"
-  },opts.headers||{});
+  const headers=Object.assign({apikey:cfg.key,Authorization:"Bearer "+cfg.key,"Content-Type":"application/json"},opts.headers||{});
   const r=await fetch(cfg.url+"/rest/v1/"+path,Object.assign({},opts,{headers}));
   const txt=await r.text();
   if(!r.ok)throw Error(r.status+" "+txt.slice(0,160));
@@ -123,6 +143,7 @@ async function sbFetch(path,opts={}){
 
 const gone=()=>JSON.parse(get("navior-deleted")||"[]");
 const redraw=()=>currentRoom?open(currentRoom):home();
+
 async function pullFromSupabase(silent=false){
   if(!sbCfg()){syncNote="Local only";return}
   try{
@@ -131,65 +152,94 @@ async function pullFromSupabase(silent=false){
     const dead=new Set(gone()),remote=new Map((tasks||[]).filter(t=>L[t.room_key]&&!dead.has(t.id)).map(t=>[t.id,t]));
     const local=new Map();Object.keys(L).forEach(k=>S[k].tasks.forEach(t=>{t.id=t.id||uid();local.set(t.id,[k,t])}));
     const next={};Object.keys(L).forEach(k=>next[k]=[]);const push=[];
-    local.forEach(([k,t],id)=>{const r=remote.get(id);
+    local.forEach(([k,t],id)=>{
+      const r=remote.get(id);
       if(t.dirty||(!r&&!t.synced)){next[k].push(t);push.push([k,t])}
-      else if(r)next[r.room_key].push({id,text:r.text,state:r.state,result:r.result||"",synced:true})});
+      else if(r)next[r.room_key].push({id,text:r.text,state:r.state,result:r.result||"",synced:true});
+    });
     remote.forEach((r,id)=>{if(!local.has(id))next[r.room_key].push({id,text:r.text,state:r.state,result:r.result||"",synced:true})});
     Object.keys(L).forEach(k=>{S[k].tasks=next[k]});
-    for(const k of Object.keys(L)){const s=S[k],r=(rooms||[]).find(x=>x.room_key===k);
-      if(r&&!s.dirty){s.awake=!!r.awake;s.goal=r.goal||"";s.ideas=Array.isArray(r.ideas)?r.ideas:[]}else await syncRoom(k)}
+    for(const k of Object.keys(L)){
+      const s=S[k],r=(rooms||[]).find(x=>x.room_key===k);
+      if(r&&!s.dirty){
+        s.awake=!!r.awake;
+        s.goal=r.goal||"";
+        if(r.pulse!==undefined&&r.pulse!==null)s.pulse=r.pulse;
+        if(Array.isArray(r.rejected))s.rejected=r.rejected;
+        s.ideas=Array.isArray(r.ideas)?r.ideas:[];
+      }else await syncRoom(k);
+    }
     for(const [k,t] of push)await upsertTask(k,t);
-    saveLocal();syncNote="Synced · "+new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
+    saveLocal();
+    syncNote="Synced · "+new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
   }catch(e){syncNote="Sync error: "+e.message}
   if(!silent)redraw();
 }
+
 async function syncRoom(k){
   const s=S[k];s.dirty=true;saveLocal();if(!sbCfg())return;
-  try{await sbFetch("navior_rooms",{method:"POST",headers:{Prefer:"resolution=merge-duplicates"},body:JSON.stringify({room_key:k,awake:!!s.awake,goal:s.goal||"",ideas:s.ideas||[],updated_at:new Date().toISOString()})});s.dirty=false;saveLocal()}
-  catch(e){syncNote="Room sync err: "+e.message}
+  try{
+    await sbFetch("navior_rooms",{
+      method:"POST",
+      headers:{Prefer:"resolution=merge-duplicates"},
+      body:JSON.stringify({
+        room_key:k,
+        awake:!!s.awake,
+        goal:s.goal||"",
+        pulse:s.pulse||"",
+        rejected:s.rejected||[],
+        ideas:s.ideas||[],
+        updated_at:new Date().toISOString()
+      })
+    });
+    s.dirty=false;saveLocal();
+  }catch(e){syncNote="Room sync err: "+e.message}
 }
+
 async function upsertTask(k,t){
   if(!t.id)t.id=uid();t.dirty=true;saveLocal();if(!sbCfg())return;
-  try{await sbFetch("navior_tasks",{method:"POST",headers:{Prefer:"resolution=merge-duplicates"},body:JSON.stringify({id:t.id,room_key:k,text:t.text,state:t.state,result:t.result||"",updated_at:new Date().toISOString()})});t.dirty=false;t.synced=true;saveLocal()}
-  catch(e){syncNote="Task sync err: "+e.message}
+  try{
+    await sbFetch("navior_tasks",{
+      method:"POST",
+      headers:{Prefer:"resolution=merge-duplicates"},
+      body:JSON.stringify({id:t.id,room_key:k,text:t.text,state:t.state,result:t.result||"",updated_at:new Date().toISOString()})
+    });
+    t.dirty=false;t.synced=true;saveLocal();
+  }catch(e){syncNote="Task sync err: "+e.message}
 }
+
 async function deleteTaskDB(id){
-  if(!id)return;if(!gone().includes(id))set("navior-deleted",JSON.stringify([...gone(),id]));saveLocal();if(!sbCfg())return;
-  try{await sbFetch("navior_tasks?id=eq."+encodeURIComponent(id),{method:"DELETE"});set("navior-deleted",JSON.stringify(gone().filter(x=>x!==id)))}
-  catch(e){syncNote="Delete sync err: "+e.message}
+  if(!id)return;
+  if(!gone().includes(id))set("navior-deleted",JSON.stringify([...gone(),id]));
+  saveLocal();if(!sbCfg())return;
+  try{
+    await sbFetch("navior_tasks?id=eq."+encodeURIComponent(id),{method:"DELETE"});
+    set("navior-deleted",JSON.stringify(gone().filter(x=>x!==id)));
+  }catch(e){syncNote="Delete sync err: "+e.message}
 }
 
 function supabaseBox(){
-  const wrap=el("div","","card");
-  const cfg=sbCfg();
+  const wrap=el("div","","card"),cfg=sbCfg();
   const top=el("div","","tools");top.style.marginTop="0";
   top.append(el("b","Supabase Queue"),el("span",cfg?"Connected":"Not connected",cfg?"badge live":"badge"));
   wrap.append(top,el("p",syncNote,"muted"));
-
   if(cfg){
     const row=el("div","","tools");
     row.append(
       el("button","Refresh Queue","gold",()=>pullFromSupabase(false)),
       el("button","Disconnect","",()=>{set("navior-sb-url","");set("navior-sb-key","");syncNote="Disconnected";redraw()})
     );
-    wrap.append(row);
-    return wrap;
+    wrap.append(row);return wrap;
   }
-
   const u=el("input");u.placeholder="Supabase Project URL (https://xxx.supabase.co)";
   const k=el("input");k.type="password";k.placeholder="Supabase Publishable / Anon Key";
   const saveBtn=el("button","Connect & Sync","gold",async()=>{
     if(!u.value.trim()||!k.value.trim())return;
-    set("navior-sb-url",u.value.trim());
-    set("navior-sb-key",k.value.trim());
-    for(const rk of Object.keys(L)){
-      await syncRoom(rk);
-      for(const t of S[rk].tasks)await upsertTask(rk,t);
-    }
+    set("navior-sb-url",u.value.trim());set("navior-sb-key",k.value.trim());
+    for(const rk of Object.keys(L)){await syncRoom(rk);for(const t of S[rk].tasks)await upsertTask(rk,t)}
     await pullFromSupabase(false);
   });
-  wrap.append(u,k,saveBtn);
-  return wrap;
+  wrap.append(u,k,saveBtn);return wrap;
 }
 
 function backupBox(){
@@ -206,23 +256,15 @@ function backupBox(){
       try{
         const parsed=JSON.parse(box.value);
         if(!parsed||typeof parsed!=="object")throw Error("Invalid data");
-        S={illuminum:{awake:true}};
-        Object.assign(S,parsed);
-        Object.keys(L).forEach(room);
+        S={illuminum:{awake:true}};Object.assign(S,parsed);Object.keys(L).forEach(room);
         saveLocal();
-        if(sbCfg()){
-          for(const rk of Object.keys(L)){
-            await syncRoom(rk);
-            for(const t of S[rk].tasks)await upsertTask(rk,t);
-          }
-        }
+        if(sbCfg()){for(const rk of Object.keys(L)){await syncRoom(rk);for(const t of S[rk].tasks)await upsertTask(rk,t)}}
         home();
       }catch(err){status.textContent="Import failed: "+err.message}
     });
     wrap.append(box,apply);
   });
-  wrap.append(exp,imp,status);
-  return wrap;
+  wrap.append(exp,imp,status);return wrap;
 }
 
 function home(){
@@ -232,30 +274,47 @@ function home(){
   [["illuminum:head"],["zalim:"],["records:"],["fin:","maison:"],["travel:legs"],["legal:ground"]].forEach(r=>{
     const row=el("div","","row");
     r.forEach(x=>{
-      const [k,c]=x.split(":");const s=S[k],n=s.tasks.filter(t=>t.state=="review").length;
+      const [k,c]=x.split(":");
+      const s=S[k],n=s.tasks.filter(t=>t.state==="review").length,w=s.tasks.filter(t=>t.state==="working").length;
       const p=el("button","",`part ${c} ${s.awake?"awake":""}`,()=>{history.pushState({room:k},"");open(k)});
-      p.append(el("b",L[k][0]),el("small",n?n+" waiting for you":L[k][1]));row.append(p);
+      const sub=w?w+" working…":n?n+" waiting for you":L[k][1];
+      p.append(el("b",L[k][0]),el("small",sub));row.append(p);
     });
     b.append(row);
   });
   app.append(b,el("button","Settings","",()=>go("settings")));assistant();
 }
 
-function field(ph,fn){
+function field(ph,fn,btnLabel="Add"){
   const i=el("input");i.placeholder=ph;
   i.onkeydown=e=>{if(e.key=="Enter"&&i.value.trim()){const v=i.value.trim();i.value="";fn(v)}};
-  const w=el("div");w.append(i,el("button","Add","",()=>{if(i.value.trim()){const v=i.value.trim();i.value="";fn(v)}}));
+  const w=el("div");w.append(i,el("button",btnLabel,"",()=>{if(i.value.trim()){const v=i.value.trim();i.value="";fn(v)}}));
   return w;
 }
 
 const go=k=>{history.pushState({room:k},"");open(k)};
 let tab="Tasks",showGoals=false,showAbout=false;
+
 function settings(){
   app.replaceChildren(el("button","← Back","",()=>history.back()),el("h2","Settings"),el("p","Keys stay on this phone.","muted"));
-  Object.keys(AI).forEach(p=>{const d=el("details"),key=el("input"),m=el("input");key.type="password";key.placeholder=AI[p][0]+" API key";key.value=get("navior-key-"+p);m.placeholder="Model name";m.value=get("navior-model-"+p)||AI[p][1];
-    d.append(el("summary",AI[p][0]+(key.value?" ✓":"")),key,m,el("button","Save","gold",()=>{set("navior-key-"+p,key.value.trim());set("navior-model-"+p,m.value.trim());if(p==="groq")set("navior-key","");["illuminum",...Object.keys(L)].forEach(k=>set(`navior-ai-key-${k}`,""));settings()}));app.append(d)});
+  Object.keys(AI).forEach(p=>{
+    const d=el("details"),key=el("input"),m=el("input");
+    key.type="password";key.placeholder=AI[p][0]+" API key";key.value=get("navior-key-"+p);
+    m.placeholder="Model name";m.value=get("navior-model-"+p)||AI[p][1];
+    d.append(
+      el("summary",AI[p][0]+(key.value?" ✓":"")),key,m,
+      el("button","Save","gold",()=>{
+        set("navior-key-"+p,key.value.trim());set("navior-model-"+p,m.value.trim());
+        if(p==="groq")set("navior-key","");
+        ["illuminum",...Object.keys(L)].forEach(k=>set(`navior-ai-key-${k}`,""));
+        settings();
+      })
+    );
+    app.append(d);
+  });
   app.append(supabaseBox(),backupBox());
 }
+
 function open(k){
   currentRoom=k;if(k==="settings")return settings();
   const s=S[k],redo=()=>{saveLocal();if(currentRoom===k)open(k)};
@@ -263,90 +322,224 @@ function open(k){
   app.replaceChildren(el("button","← Back","",()=>history.back()),title,el("p",showAbout?L[k][1]+" — "+L[k][2]:"Tap the name to learn what this is","sub"));
   if(!s.awake){app.append(el("button","Wake it","gold",async()=>{s.awake=true;redo();await syncRoom(k)}));return}
   const msg=el("p","","muted");
-  const run=(label,cls,wait,fn)=>{const b=el("button",label,cls,async()=>{b.disabled=true;msg.textContent=wait;try{await fn();redo()}catch(e){msg.textContent=e.message;b.disabled=false}});return b};
+  const run=(label,cls,wait,fn)=>{
+    const b=el("button",label,cls,async()=>{
+      b.disabled=true;msg.textContent=wait;
+      try{await fn();redo()}catch(e){msg.textContent=e.message;b.disabled=false}
+    });
+    return b;
+  };
+
   const facts=()=>`Division: ${L[k][0]} (${L[k][2]})\nGoal: ${s.goal||"none"}\nWhat is happening now: ${s.pulse||"none"}\nResearch: ${(s.research||"none").slice(0,2500)}\nSaved ideas: ${s.ideas.slice(-6).join(" | ").slice(0,1200)||"none"}\nDone: ${s.tasks.filter(t=>t.state==="done").slice(-8).map(t=>t.text).join("; ")||"none"}\nOpen: ${s.tasks.filter(t=>t.state!=="done").map(t=>t.text).join("; ")||"none"}\nRejected, do not repeat: ${s.rejected.join(" | ")||"none"}\nOther lights' goals: ${Object.keys(L).filter(x=>x!==k&&S[x].goal).map(x=>L[x][0]+": "+S[x].goal.slice(0,100)).join("; ")||"none set"}`;
-  const critic=async items=>{const c=await callAI(k,COGNITIVE_ARCHITECTURE+"\nYou are the critic. Remove any item that does not serve this room's goal, invents something, is off this light's job, or is too big. Shorten survivors. Return ONLY a JSON array of strings. It may be empty.",facts()+"\nTo judge: "+JSON.stringify(items),0.2,"ideas");const a=list(c);if(!a.length)throw Error("The critic rejected all of them. Make the goal more specific and try again.");return a};
-  const list=c=>JSON.parse(c.slice(c.indexOf("["),c.lastIndexOf("]")+1)).slice(0,3).map(String);
-  app.append(el("button",showGoals?"Goals ▴":"Goals ▾","",()=>{showGoals=!showGoals;redo()}),el("p",s.goal||"No goal yet","muted"));
-  if(showGoals){const box=el("div","","card"),now=el("textarea");now.rows=2;now.placeholder="What is actually happening now?";now.value=s.pulse;now.onchange=()=>{s.pulse=now.value.trim();saveLocal()};
-    box.append(field("Set the goal",async v=>{s.goal=v;redo();await syncRoom(k)}),run("Auto-set goal","","Setting…",async()=>{s.goal=await callAI(k,COGNITIVE_ARCHITECTURE+"\nWrite ONE sprint goal in one sentence. Return only the goal.",facts(),0.7);await syncRoom(k)}),now);app.append(box)}
-  const tabs=el("div","","tools");["Tasks","Ideas","Memory"].forEach(n=>tabs.append(el("button",n,tab===n?"gold":"",()=>{tab=n;redo()})));app.append(tabs);
-  const u=el("ul");app.append(u);
-  if(tab==="Tasks"){
-    s.tasks.forEach(t=>{const li=el("li",t.text+(t.state==="suggest"?" (suggested)":t.state==="done"?" ✓":t.state==="review"?" (waiting for you)":""));if(t.result)li.append(el("div",t.result,"reply"));li.append(el("br"));
-      const to=(label,state,cls)=>li.append(el("button",label,cls,async()=>{t.state=state;redo();await upsertTask(k,t)}));
-      if(t.state==="suggest")to("Approve","todo","gold");if(t.state==="todo")to("Done","done");if(t.state==="review")to("Approve","done","gold");if(t.state==="done")to("Reopen","todo");
-      li.append(el("button",t.state==="suggest"?"Reject":"Delete","",async()=>{s.tasks=s.tasks.filter(x=>x!==t);if(t.state==="suggest")s.rejected=[t.text,...s.rejected].slice(0,12);redo();await deleteTaskDB(t.id)}));
-      const sel=el("select");["Move to…",...Object.keys(L).filter(x=>x!==k)].forEach((x,i)=>{const o=el("option",i?L[x][0]:x);o.value=i?x:"";sel.append(o)});
-      sel.onchange=async()=>{const x=sel.value;if(!x)return;s.tasks=s.tasks.filter(y=>y!==t);S[x].tasks.push(t);redo();await upsertTask(x,t)};li.append(sel);u.append(li)});
-    app.append(field("New task",async v=>{const t={id:uid(),text:v,state:"todo",result:""};s.tasks.push(t);redo();await upsertTask(k,t)}),
-      run("Generate tasks","gold","Making tasks…",async()=>{if(!s.goal)throw Error("Set a goal first.");const a=await critic(list(await callAI(k,COGNITIVE_ARCHITECTURE+"\nReturn ONLY a JSON array of 3 task strings.",facts(),0.8,"tasks")));for(const x of a){const t={id:uid(),text:x,state:"suggest",result:""};s.tasks.push(t);await upsertTask(k,t)}}));
-  }else if(tab==="Ideas"){
-    s.ideas.forEach((x,i)=>{const li=el("li",x);li.append(el("br"),el("button","Turn into task","",async()=>{const t={id:uid(),text:x,state:"todo",result:""};s.tasks.push(t);redo();await upsertTask(k,t)}),el("button","Delete","",async()=>{s.ideas.splice(i,1);redo();await syncRoom(k)}));u.append(li)});
-    app.append(field("Save an idea",async v=>{s.ideas.push(v);redo();await syncRoom(k)}),
-      run("Research","","Searching…",async()=>{s.research=await callAI(k,COGNITIVE_ARCHITECTURE+"\nYOUR JOB NOW IS RESEARCH ONLY. The goal is typed on a phone with typos: work out the most likely meaning, say it in one line, and never refuse for spelling. You are not being asked to build or post anything. Search for practical facts that help, focused on Zambia. Under 200 words, with source links. Say what you could not confirm.",`Room: ${L[k][0]} (${L[k][2]})\nGoal: ${s.goal||L[k][2]}\nNow: ${s.pulse||"none"}`,0.3,"research",true);tab="Memory"}),
-      run("Generate ideas","gold","Thinking…",async()=>{(await critic(list(await callAI(k,COGNITIVE_ARCHITECTURE+"\nReturn ONLY a JSON array of 3 idea strings, grounded in the research.",facts(),0.95)))).forEach(x=>s.ideas.push(x));await syncRoom(k)}));
-  }else{
-    u.append(el("li","Research: "+(s.research||"none yet"),"reply"));s.rejected.forEach(r=>u.append(el("li","Rejected: "+r,"muted")));
-    app.append(el("button","Clear rejections","",()=>{s.rejected=[];redo()}));
+
+  const parseList=c=>{
+    const a=c.indexOf("["),b=c.lastIndexOf("]");
+    if(a===-1||b<=a)throw Error("AI did not return a JSON array. Raw: "+c.slice(0,120));
+    const parsed=JSON.parse(c.slice(a,b+1));
+    if(!Array.isArray(parsed))throw Error("AI response was not an array.");
+    return parsed.map(x=>String(x).trim()).filter(Boolean).slice(0,3);
+  };
+
+  const critic=async items=>{
+    const sys=COGNITIVE_ARCHITECTURE+`\n\nYOU ARE A STRICT TASK CRITIC.
+Evaluate each candidate against this room's Goal, Pulse, Done, Open, and Rejected lists.
+REJECT an item if it:
+1. Drifts into another light's domain.
+2. Repeats or paraphrases anything in Done, Open, or Rejected.
+3. Uses vague verbs (brainstorm, explore, plan, think about) or has no verifiable finish line.
+4. Requires money, missing staff, unbuilt tools, or more than 1 hour.
+5. Invents fake URLs, base64 strings, assets, or contacts.
+Rewrite surviving items to be tighter and sharper (under 22 words each).
+Return ONLY a JSON array of surviving strings. Return [] if none pass.`;
+    const c=await callAI(k,sys,facts()+"\n\nCANDIDATES:\n"+JSON.stringify(items),0.1,"tasks");
+    const a=parseList(c);
+    if(!a.length)throw Error("The critic rejected all candidates. Tighten your Goal or 'What is happening now' and retry.");
+    return a;
+  };
+
+  async function runTaskNow(t){
+    t.state="working";
+    t.result="AI is working on this...";
+    redo();
+    await upsertTask(k,t);
+    try{
+      const out=await callAI(
+        k,
+        COGNITIVE_ARCHITECTURE+"\n\n"+TECH_CONTEXT+
+        "\n\nEXECUTE THIS TASK NOW. Produce the actual usable deliverable (code, script, copy, checklist, or exact steps). Zero fluff, zero fake URLs, zero base64 strings. If you need input from the user, ask 1 crisp question at the end.",
+        facts()+"\n\nTASK TO EXECUTE:\n"+t.text,
+        0.4,"tasks"
+      );
+      t.result=out;
+      t.state="review";
+    }catch(e){
+      t.result="Execution error: "+e.message;
+      t.state="todo";
+    }
+    redo();
+    await upsertTask(k,t);
   }
+
+  app.append(el("button",showGoals?"Goals ▴":"Goals ▾","",()=>{showGoals=!showGoals;redo()}),el("p",s.goal||"No goal yet","muted"));
+  if(showGoals){
+    const box=el("div","","card"),now=el("textarea");
+    now.rows=2;now.placeholder="What is actually happening now?";now.value=s.pulse||"";
+    now.onchange=async()=>{s.pulse=now.value.trim();await syncRoom(k)};
+    box.append(
+      field("Set the goal",async v=>{s.goal=v;redo();await syncRoom(k)},"Set"),
+      run("Auto-set goal","","Setting…",async()=>{s.goal=await callAI(k,COGNITIVE_ARCHITECTURE+"\nWrite ONE sprint goal in one sentence. Return only the goal.",facts(),0.6,"tasks");await syncRoom(k)}),
+      now
+    );
+    app.append(box);
+  }
+
+  const tabs=el("div","","tools");
+  ["Tasks","Ideas","Memory"].forEach(n=>tabs.append(el("button",n,tab===n?"gold":"",()=>{tab=n;redo()})));
+  app.append(tabs);
+  const u=el("ul");app.append(u);
+
+  if(tab==="Tasks"){
+    s.tasks.forEach(t=>{
+      const stateLabel=t.state==="suggest"?" (suggested)":t.state==="done"?" ✓":t.state==="review"?" (waiting for you)":t.state==="working"?" (working…)":"";
+      const li=el("li",t.text+stateLabel);
+      if(t.state==="working")li.append(el("span"," Working","badge work"));
+      if(t.result)li.append(el("div",t.result,"reply"));
+      li.append(el("br"));
+      const to=(label,state,cls)=>li.append(el("button",label,cls,async()=>{t.state=state;redo();await upsertTask(k,t)}));
+      if(t.state==="suggest")li.append(el("button","Approve & Run","gold",()=>runTaskNow(t)));
+      if(t.state==="todo"){to("Done","done");li.append(el("button","Run now","gold",()=>runTaskNow(t)))}
+      if(t.state==="review"){to("Approve","done","gold");li.append(el("button","Re-run","",()=>runTaskNow(t)))}
+      if(t.state==="done")to("Reopen","todo");
+      li.append(el("button",t.state==="suggest"?"Reject":"Delete","",async()=>{
+        s.tasks=s.tasks.filter(x=>x!==t);
+        if(t.state==="suggest"){s.rejected=[t.text,...s.rejected].slice(0,12);await syncRoom(k)}
+        redo();await deleteTaskDB(t.id);
+      }));
+      const sel=el("select");
+      ["Move to…",...Object.keys(L).filter(x=>x!==k)].forEach((x,i)=>{const o=el("option",i?L[x][0]:x);o.value=i?x:"";sel.append(o)});
+      sel.onchange=async()=>{const x=sel.value;if(!x)return;s.tasks=s.tasks.filter(y=>y!==t);S[x].tasks.push(t);redo();await upsertTask(x,t)};
+      li.append(sel);u.append(li);
+    });
+
+    app.append(
+      field("Push a project or task (AI starts immediately)",async v=>{
+        const t={id:uid(),text:v,state:"todo",result:""};
+        s.tasks.push(t);
+        await upsertTask(k,t);
+        runTaskNow(t);
+      },"Push & Run"),
+      run("Generate tasks","gold","Making tasks…",async()=>{
+        if(!s.goal)throw Error("Set a goal first.");
+        const raw=await callAI(
+          k,
+          COGNITIVE_ARCHITECTURE+"\n\n"+TASK_RULES,
+          facts()+"\n\nGenerate the next 3 concrete tasks that move Pulse closer to Goal.",
+          0.55,"tasks"
+        );
+        const a=await critic(parseList(raw));
+        for(const x of a){const t={id:uid(),text:x,state:"suggest",result:""};s.tasks.push(t);await upsertTask(k,t)}
+      })
+    );
+  }else if(tab==="Ideas"){
+    s.ideas.forEach((x,i)=>{
+      const li=el("li",x);
+      li.append(
+        el("br"),
+        el("button","Turn into task & Run","gold",async()=>{const t={id:uid(),text:x,state:"todo",result:""};s.tasks.push(t);tab="Tasks";await upsertTask(k,t);runTaskNow(t)}),
+        el("button","Delete","",async()=>{s.ideas.splice(i,1);redo();await syncRoom(k)})
+      );
+      u.append(li);
+    });
+    app.append(
+      field("Save an idea",async v=>{s.ideas.push(v);redo();await syncRoom(k)}),
+      run("Research","","Searching…",async()=>{
+        s.research=await callAI(
+          k,
+          COGNITIVE_ARCHITECTURE+"\nYOUR JOB NOW IS RESEARCH ONLY. The goal is typed on a phone with typos: work out the most likely meaning, say it in one line, and never refuse for spelling. Search for practical facts focused on Zambia. Under 200 words, with source links. Say what you could not confirm.",
+          `Room: ${L[k][0]} (${L[k][2]})\nGoal: ${s.goal||L[k][2]}\nNow: ${s.pulse||"none"}`,
+          0.3,"research",true
+        );
+        tab="Memory";
+      }),
+      run("Generate ideas","gold","Thinking…",async()=>{
+        const raw=await callAI(k,COGNITIVE_ARCHITECTURE+"\nReturn ONLY a JSON array of 3 concise, grounded idea strings.",facts(),0.8,"ideas");
+        (await critic(parseList(raw))).forEach(x=>s.ideas.push(x));
+        await syncRoom(k);
+      })
+    );
+  }else{
+    u.append(el("li","Research: "+(s.research||"none yet"),"reply"));
+    s.rejected.forEach(r=>u.append(el("li","Rejected: "+r,"muted")));
+    app.append(el("button","Clear rejections","",async()=>{s.rejected=[];redo();await syncRoom(k)}));
+  }
+
   app.append(msg);
-  if(tab==="Tasks"&&k==="illuminum"){chiefOfStaff(s,redo);const d=el("details");d.append(el("summary","Chief of Staff"),app.lastChild);app.append(d)}
+  if(tab==="Tasks"&&k==="illuminum"){
+    const d=el("details");
+    d.append(el("summary","Chief of Staff"),chiefOfStaff(s,redo));
+    app.append(d);
+  }
+
   const pick=el("div","","card");
-  Object.keys(ROLES).forEach(role=>{const sel=el("select");Object.keys(AI).forEach(p=>{const o=el("option",AI[p][0]+(get("navior-key-"+p)?"":" (no key)")+(role==="research"&&(p==="grok"||p==="openrouter")?" (no web search)":""));o.value=p;sel.append(o)});sel.value=provOf(k,role);sel.onchange=()=>set(`navior-role-${k}-${role}`,sel.value);pick.append(el("span",ROLES[role],"muted"),sel)});
+  Object.keys(ROLES).forEach(role=>{
+    const sel=el("select");
+    Object.keys(AI).forEach(p=>{
+      const o=el("option",AI[p][0]+(get("navior-key-"+p)?"":" (no key)")+(role==="research"&&(p==="grok"||p==="openrouter")?" (no web search)":""));
+      o.value=p;sel.append(o);
+    });
+    sel.value=provOf(k,role);
+    sel.onchange=()=>set(`navior-role-${k}-${role}`,sel.value);
+    pick.append(el("span",ROLES[role],"muted"),sel);
+  });
   app.append(pick);
 }
 
 function chiefOfStaff(s,redo){
   const box=el("div","","card");
-  box.append(el("h2","Chief of Staff"),el("p","Takes an approved strategic task and turns it into an exact Termux/Python build sheet or execution deliverable.","muted"));
-
+  box.append(el("h2","Chief of Staff"),el("p","Turns an approved strategic task into an exact Termux/Python build sheet or execution deliverable.","muted"));
   const actionable=s.tasks.filter(t=>t.state!=="suggest");
-  if(!actionable.length){box.append(el("p","Approve a task first.","muted"));app.append(box);return}
+  if(!actionable.length){box.append(el("p","Approve a task first.","muted"));return box}
 
   const taskSel=el("select");
   actionable.forEach(t=>{const opt=el("option",`[${t.state}] ${t.text}`);opt.value=t.id||t.text;taskSel.append(opt)});
-
   const targetSel=el("select");
   Object.keys(L).forEach(rk=>{const opt=el("option","Target room: "+L[rk][0]);opt.value=rk;targetSel.append(opt)});
   targetSel.value="illuminum";
 
-  const out=el("div");
-  let lastSpec="";
-
-  const run=el("button","Run Chief of Staff","gold",async()=>{
+  const out=el("div");let lastSpec="";
+  const runBtn=el("button","Run Chief of Staff","gold",async()=>{
     const chosen=actionable.find(t=>(t.id||t.text)===taskSel.value)||actionable[0];
-    run.disabled=true;out.className="muted";out.textContent="Chief of Staff is scoping & building…";
+    runBtn.disabled=true;out.className="muted";out.textContent="Chief of Staff is scoping & building…";
     try{
       lastSpec=await callAI(
         "illuminum",
         TECH_CONTEXT+"\n\nYou are the Chief of Staff inside Illuminum. Turn the approved task into a crisp, practical execution package:\n1) 3-4 concrete build/launch steps\n2) Exact code, script, or template needed to ship it immediately on phone/Termux/PC. Zero fluff, zero paid cloud servers.",
         `Task: ${chosen.text}\nTarget Division: ${L[targetSel.value][0]} (${L[targetSel.value][2]})\nLive Reality: ${S[targetSel.value].pulse||"none"}`,
-        0.5,"tasks"
+        0.4,"tasks"
       );
       out.className="reply";out.textContent=lastSpec;
     }catch(e){out.className="muted";out.textContent="Chief of Staff error: "+e.message}
-    run.disabled=false;
+    runBtn.disabled=false;
   });
 
   const btnRow=el("div","","tools");
-  const saveIdea=el("button","Save spec to target room","",async()=>{
-    if(!lastSpec)return;
-    const chosen=actionable.find(t=>(t.id||t.text)===taskSel.value)||actionable[0];
-    S[targetSel.value].ideas.push(`[CoS Spec] ${chosen.text}\n\n${lastSpec}`);
-    redo();await syncRoom(targetSel.value);
-  });
-
-  const queueWorker=el("button","Queue task for Termux worker","",async()=>{
-    const chosen=actionable.find(t=>(t.id||t.text)===taskSel.value)||actionable[0];
-    const t={id:uid(),text:chosen.text,state:"todo",result:""};
-    S[targetSel.value].tasks.push(t);
-    redo();await upsertTask(targetSel.value,t);
-  });
-
-  btnRow.append(run,saveIdea,queueWorker);
+  btnRow.append(
+    runBtn,
+    el("button","Save spec to target room","",async()=>{
+      if(!lastSpec)return;
+      const chosen=actionable.find(t=>(t.id||t.text)===taskSel.value)||actionable[0];
+      S[targetSel.value].ideas.push(`[CoS Spec] ${chosen.text}\n\n${lastSpec}`);
+      redo();await syncRoom(targetSel.value);
+    }),
+    el("button","Queue task for Termux worker","",async()=>{
+      const chosen=actionable.find(t=>(t.id||t.text)===taskSel.value)||actionable[0];
+      const t={id:uid(),text:chosen.text,state:"todo",result:""};
+      S[targetSel.value].tasks.push(t);
+      redo();await upsertTask(targetSel.value,t);
+    })
+  );
   box.append(taskSel,targetSel,btnRow,out);
-  app.append(box);
+  return box;
 }
 
 function assistant(){
@@ -354,16 +547,16 @@ function assistant(){
   const ai=getRoomAI("illuminum");
   if(!ai){
     app.append(
-      el("p","Save an API key inside Illuminum first to activate the assistant.","muted"),
-      el("button","Open Illuminum to add key","gold",()=>{history.pushState({room:"illuminum"},"");open("illuminum")})
+      el("p","Save an API key in Settings to activate the assistant.","muted"),
+      el("button","Open Settings","gold",()=>go("settings"))
     );
     return;
   }
   const i=el("textarea"),out=el("div");
   i.rows=2;i.placeholder="Ask NaviOr Assistant anything about your rooms, strategy, or next move...";
-  const go=el("button","Ask Assistant","gold",async()=>{
+  const goBtn=el("button","Ask Assistant","gold",async()=>{
     const q=i.value.trim();if(!q)return;
-    go.disabled=true;out.className="muted";out.textContent="Thinking…";
+    goBtn.disabled=true;out.className="muted";out.textContent="Thinking…";
     const summary=Object.keys(L).map(k=>{
       const s=S[k];
       return `${L[k][0]} (${L[k][1]}) [${s.awake?"AWAKE":"ASLEEP"}]: Pulse="${s.pulse||"none"}", Goal="${s.goal||"none"}", Tasks=${JSON.stringify(s.tasks)}, Ideas=${JSON.stringify(s.ideas)}`;
@@ -373,13 +566,13 @@ function assistant(){
         "illuminum",
         COGNITIVE_ARCHITECTURE+"\n\nYou are NaviOr Assistant, strategic advisor to Matinda in Kitwe, Zambia. Give sharp, honest, high-leverage advice. No walls of text.",
         `Current NaviOr Body State:\n${summary}\n\nQuestion: ${q}`,
-        0.7
+        0.6,"tasks"
       );
       out.className="reply";out.textContent=reply;
     }catch(e){out.className="muted";out.textContent="Assistant error: "+e.message}
-    go.disabled=false;
+    goBtn.disabled=false;
   });
-  app.append(i,go,out);
+  app.append(i,goBtn,out);
 }
 
 window.onpopstate=e=>e.state&&e.state.room?open(e.state.room):home();
