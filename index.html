@@ -31,13 +31,13 @@ details summary{cursor:pointer;color:#ffd36b;font-size:.92rem;margin:6px 0}
 </style></head><body><main id="app"></main>
 <script>
 const L={
-  illuminum:["Illuminum","Brain · Workshop","Core AI, R&D, and autonomous systems division powering NaviOr's intelligence, automation tools, and experimental software products."],
-  zalim:["Zalim","Face · Studio","Visual media, paper-cut/experimental animation, and short-form storytelling."],
-  records:["Light Records","Voice · Booth","Independent hip-hop label & music distribution (Martinda Marco), double-entendre breakdowns, and audience growth."],
-  fin:["Light Fin","Heart · Treasury","Lusaka Securities Exchange (LuSE) retail investor tools, stock screeners, and financial intelligence."],
-  maison:["Maison Lumière","Dressing · Wardrobe","Minimalist fashion & apparel drops with clean visual identity."],
-  travel:["Travel Light","Legs · Map","Events, mobility, and physical space/real-estate ventures in Zambia."],
-  legal:["Legal Light","Ground · Vault","Contracts, music/IP protection, licensing agreements, and compliance."]
+  illuminum:["Illuminum","Brain · Workshop","Knowledge, science and technology. Makes the AIs, bots, agents and ideas that bring every branch alive."],
+  zalim:["Zalim","Face · Studio","Zambia's own Hollywood: stories, visuals, media platforms and a creative academy."],
+  records:["Light Records","Voice · Booth","Produces and distributes the best music across all genres and trains artists."],
+  fin:["Light Fin","Heart · Treasury","Wealth and economics: finance tools, investment, generational wealth and uplifting the poor."],
+  maison:["Maison Lumière","Dressing · Wardrobe","Global fashion and lifestyle: design, trends and culture."],
+  travel:["Travel Light","Legs · Map","Events, real estate, hospitality and transport."],
+  legal:["Legal Light","Ground · Vault","The legal foundation: agreements, intellectual property and integrity."]
 };
 
 const PROVIDERS={
@@ -47,11 +47,16 @@ const PROVIDERS={
   custom:{label:"Custom OpenAI-Compatible",url:"",defaultModel:""}
 };
 
-const COGNITIVE_ARCHITECTURE=`HOW YOU THINK (4-STAGE HUMAN-BRAIN COGNITIVE LOOP):
-1. SENSORY GROUNDING: Anchor every thought in the founder's live "Sensory Reality" notes, completed wins, and current bottlenecks in Kitwe, Zambia. Never force every idea into one narrow project unless the founder's Sensory Reality specifically asks for it.
-2. ASSOCIATIVE LINKING: Spot high-leverage bridges across awake NaviOr divisions (e.g. pairing Zalim visuals with Light Records releases, or Illuminum AI capabilities with Light Fin, Maison Lumière, or active software builds) without mashing products into Frankenstein hybrids.
-3. PREDICTION ERROR (LEARNING FROM REJECTIONS): Study the Rejected Tasks list as hard error signals. Anything resembling a rejected task—or generic AI filler like "build a lightweight analytics dashboard" or "manage staff contracts"—is a failure.
-4. EXECUTIVE PREFRONTAL FILTER: Internally generate 8 raw, unconventional moves (Default Mode), then ruthlessly eliminate the 5 weakest/most generic ones. Output ONLY the top 3 concrete, high-leverage actions a solo founder can execute immediately to get real users, listeners, demos, or cash flow.`;
+const COGNITIVE_ARCHITECTURE=`WHAT NAVIOR IS: "Navi" (prophet) + "Or" (light). One creative ecosystem of seven lights working as one body, founded by Martinda in Zambia.
+THE BODY:
+${Object.values(L).map(x=>`- ${x[0]} (${x[1].split(" · ")[0]}): ${x[2]}`).join("\n")}
+You are one part of this body. Each light is independent, with its own purpose and goal, and interconnected: it may ask another light for help, but it does its own job.
+REALITY: one student with a phone and a PC, very little money. The seven lights are the long vision; most do not exist yet. What exists is a NaviOr app that suggests tasks.
+HOW YOU THINK:
+1. Start from this room's goal and what is happening now. Do not drift into another light's work, especially music, unless this room or the goal calls for it.
+2. Never invent tools, products, APIs, money, staff or contacts. If something does not exist yet, the task is to take the first step to build it.
+3. A task is ONE action, under 1 hour, under 25 words, with a result that can be checked.
+4. Never repeat rejected, done or open items.`;
 
 const TECH_CONTEXT=`EXECUTION STACK FOR CHIEF OF STAFF:
 - Kitwe, Zambia (Africa/Lusaka, UTC+2).
@@ -259,7 +264,8 @@ function open(k){
   if(!s.awake){app.append(el("button","Wake it","gold",async()=>{s.awake=true;redo();await syncRoom(k)}));return}
   const msg=el("p","","muted");
   const run=(label,cls,wait,fn)=>{const b=el("button",label,cls,async()=>{b.disabled=true;msg.textContent=wait;try{await fn();redo()}catch(e){msg.textContent=e.message;b.disabled=false}});return b};
-  const facts=()=>`Division: ${L[k][0]} (${L[k][2]})\nGoal: ${s.goal||"none"}\nWhat is happening now: ${s.pulse||"none"}\nResearch: ${(s.research||"none").slice(0,2500)}\nSaved ideas: ${s.ideas.slice(-6).join(" | ").slice(0,1200)||"none"}\nDone: ${s.tasks.filter(t=>t.state==="done").slice(-8).map(t=>t.text).join("; ")||"none"}\nOpen: ${s.tasks.filter(t=>t.state!=="done").map(t=>t.text).join("; ")||"none"}\nRejected, do not repeat: ${s.rejected.join(" | ")||"none"}`;
+  const facts=()=>`Division: ${L[k][0]} (${L[k][2]})\nGoal: ${s.goal||"none"}\nWhat is happening now: ${s.pulse||"none"}\nResearch: ${(s.research||"none").slice(0,2500)}\nSaved ideas: ${s.ideas.slice(-6).join(" | ").slice(0,1200)||"none"}\nDone: ${s.tasks.filter(t=>t.state==="done").slice(-8).map(t=>t.text).join("; ")||"none"}\nOpen: ${s.tasks.filter(t=>t.state!=="done").map(t=>t.text).join("; ")||"none"}\nRejected, do not repeat: ${s.rejected.join(" | ")||"none"}\nOther lights' goals: ${Object.keys(L).filter(x=>x!==k&&S[x].goal).map(x=>L[x][0]+": "+S[x].goal.slice(0,100)).join("; ")||"none set"}`;
+  const critic=async items=>{const c=await callAI(k,COGNITIVE_ARCHITECTURE+"\nYou are the critic. Remove any item that does not serve this room's goal, invents something, is off this light's job, or is too big. Shorten survivors. Return ONLY a JSON array of strings. It may be empty.",facts()+"\nTo judge: "+JSON.stringify(items),0.2,"ideas");const a=list(c);if(!a.length)throw Error("The critic rejected all of them. Make the goal more specific and try again.");return a};
   const list=c=>JSON.parse(c.slice(c.indexOf("["),c.lastIndexOf("]")+1)).slice(0,3).map(String);
   app.append(el("button",showGoals?"Goals ▴":"Goals ▾","",()=>{showGoals=!showGoals;redo()}),el("p",s.goal||"No goal yet","muted"));
   if(showGoals){const box=el("div","","card"),now=el("textarea");now.rows=2;now.placeholder="What is actually happening now?";now.value=s.pulse;now.onchange=()=>{s.pulse=now.value.trim();saveLocal()};
@@ -274,12 +280,12 @@ function open(k){
       const sel=el("select");["Move to…",...Object.keys(L).filter(x=>x!==k)].forEach((x,i)=>{const o=el("option",i?L[x][0]:x);o.value=i?x:"";sel.append(o)});
       sel.onchange=async()=>{const x=sel.value;if(!x)return;s.tasks=s.tasks.filter(y=>y!==t);S[x].tasks.push(t);redo();await upsertTask(x,t)};li.append(sel);u.append(li)});
     app.append(field("New task",async v=>{const t={id:uid(),text:v,state:"todo",result:""};s.tasks.push(t);redo();await upsertTask(k,t)}),
-      run("Generate tasks","gold","Making tasks…",async()=>{if(!s.goal)throw Error("Set a goal first.");const a=list(await callAI(k,COGNITIVE_ARCHITECTURE+"\nReturn ONLY a JSON array of 3 task strings.",facts(),0.8,"tasks"));for(const x of a){const t={id:uid(),text:x,state:"suggest",result:""};s.tasks.push(t);await upsertTask(k,t)}}));
+      run("Generate tasks","gold","Making tasks…",async()=>{if(!s.goal)throw Error("Set a goal first.");const a=await critic(list(await callAI(k,COGNITIVE_ARCHITECTURE+"\nReturn ONLY a JSON array of 3 task strings.",facts(),0.8,"tasks")));for(const x of a){const t={id:uid(),text:x,state:"suggest",result:""};s.tasks.push(t);await upsertTask(k,t)}}));
   }else if(tab==="Ideas"){
     s.ideas.forEach((x,i)=>{const li=el("li",x);li.append(el("br"),el("button","Turn into task","",async()=>{const t={id:uid(),text:x,state:"todo",result:""};s.tasks.push(t);redo();await upsertTask(k,t)}),el("button","Delete","",async()=>{s.ideas.splice(i,1);redo();await syncRoom(k)}));u.append(li)});
     app.append(field("Save an idea",async v=>{s.ideas.push(v);redo();await syncRoom(k)}),
       run("Research","","Searching…",async()=>{s.research=await callAI(k,"Research what is really on the ground for this goal, focused on Zambia. Under 200 words, with source links. Say what you could not confirm.",`Goal: ${s.goal||L[k][2]}\nNow: ${s.pulse||"none"}`,0.3,"research",true);tab="Memory"}),
-      run("Generate ideas","gold","Thinking…",async()=>{list(await callAI(k,COGNITIVE_ARCHITECTURE+"\nReturn ONLY a JSON array of 3 idea strings, grounded in the research.",facts(),0.95)).forEach(x=>s.ideas.push(x));await syncRoom(k)}));
+      run("Generate ideas","gold","Thinking…",async()=>{(await critic(list(await callAI(k,COGNITIVE_ARCHITECTURE+"\nReturn ONLY a JSON array of 3 idea strings, grounded in the research.",facts(),0.95)))).forEach(x=>s.ideas.push(x));await syncRoom(k)}));
   }else{
     u.append(el("li","Research: "+(s.research||"none yet"),"reply"));s.rejected.forEach(r=>u.append(el("li","Rejected: "+r,"muted")));
     app.append(el("button","Clear rejections","",()=>{s.rejected=[];redo()}));
