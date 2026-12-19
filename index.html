@@ -380,30 +380,7 @@ Return ONLY a JSON array of surviving strings. Return [] if none pass.`;
 
   async function queueForWorker(t){
     t.state="todo";
-    t.result="Queued for Termux worker…";
-    redo();
-    await upsertTask(k,t);
-  }
-
-  async function runTaskNow(t){
-    t.state="working";
-    t.result="AI is working on this...";
-    redo();
-    await upsertTask(k,t);
-    try{
-      const out=await callAI(
-        k,
-        COGNITIVE_ARCHITECTURE+"\n\n"+LOCAL_CONTEXT+"\n\n"+ANTI_HALLUCINATION_FILTER+"\n\n"+TECH_CONTEXT+
-        "\n\nEXECUTE THIS TASK NOW. Produce the actual usable deliverable (code, script, copy, checklist, or exact steps). Zero fluff, zero fake URLs, zero fake emails/handles, zero base64 strings. If you need input from the user, ask 1 crisp question at the end.",
-        facts()+"\n\nTASK TO EXECUTE:\n"+t.text,
-        0.4,"tasks"
-      );
-      t.result=out;
-      t.state="review";
-    }catch(e){
-      t.result="Execution error: "+e.message;
-      t.state="todo";
-    }
+    t.result="Sent to Termux worker…";
     redo();
     await upsertTask(k,t);
   }
@@ -428,26 +405,29 @@ Return ONLY a JSON array of surviving strings. Return [] if none pass.`;
 
   if(tab==="Tasks"){
     s.tasks.forEach(t=>{
-      const stateLabel=t.state==="suggest"?" (suggested)":t.state==="done"?" ✓":t.state==="review"?" (waiting for you)":t.state==="working"?" (working…)":"";
+      const stateLabel=t.state==="suggest"?" (suggested)":t.state==="done"?" ✓":t.state==="review"?" (waiting for you)":t.state==="working"?" (working in Termux…)":t.state==="todo"?" (queued for Termux)":"";
       const li=el("li",t.text+stateLabel);
       if(t.state==="working")li.append(el("span"," Working","badge work"));
       if(t.result)li.append(el("div",t.result,"reply"));
       li.append(el("br"));
-      const to=(label,state,cls)=>li.append(el("button",label,cls,async()=>{t.state=state;redo();await upsertTask(k,t)}));
+      const to=(label,state,cls)=>li.append(el("button",label,cls,async()=>{
+        t.state=state;
+        if(state==="done"&&(t.result==="Queued for Termux worker…"||t.result==="Sent to Termux worker…"))t.result="";
+        redo();
+        await upsertTask(k,t);
+      }));
       if(t.state==="suggest"){
-        li.append(el("button","Approve & Run","gold",()=>runTaskNow(t)));
-        li.append(el("button","Work on it","",()=>queueForWorker(t)));
+        li.append(el("button","Run in Termux","gold",()=>queueForWorker(t)));
       }
       if(t.state==="todo"){
         to("Done","done");
-        li.append(el("button","Run now","gold",()=>runTaskNow(t)));
+        li.append(el("button","Run in Termux","",()=>queueForWorker(t)));
       }
       if(t.state==="review"){
         to("Approve","done","gold");
-        li.append(el("button","Work on it","",()=>queueForWorker(t)));
-        li.append(el("button","Re-run","",()=>runTaskNow(t)));
+        li.append(el("button","Run in Termux again","",()=>queueForWorker(t)));
       }
-      if(t.state==="done")to("Reopen","todo");
+      if(t.state==="done")to("Reopen (Termux)","todo");
       li.append(el("button",t.state==="suggest"?"Reject":"Delete","",async()=>{
         s.tasks=s.tasks.filter(x=>x!==t);
         if(t.state==="suggest"){s.rejected=[t.text,...s.rejected].slice(0,12);await syncRoom(k)}
@@ -460,12 +440,12 @@ Return ONLY a JSON array of surviving strings. Return [] if none pass.`;
     });
 
     app.append(
-      field("Push a project or task (AI starts immediately)",async v=>{
-        const t={id:uid(),text:v,state:"todo",result:""};
+      field("Push a project or task to Termux",async v=>{
+        const t={id:uid(),text:v,state:"todo",result:"Sent to Termux worker…"};
         s.tasks.push(t);
+        redo();
         await upsertTask(k,t);
-        runTaskNow(t);
-      },"Push & Run"),
+      },"Run in Termux"),
       run("Generate tasks","gold","1/3 Researching Kitwe context…",async()=>{
         if(!s.goal)throw Error("Set a goal first.");
         const researchBrief=await callAI(
@@ -496,7 +476,7 @@ Return ONLY a JSON array of surviving strings. Return [] if none pass.`;
       const li=el("li",x);
       li.append(
         el("br"),
-        el("button","Turn into task & Run","gold",async()=>{const t={id:uid(),text:x,state:"todo",result:""};s.tasks.push(t);tab="Tasks";await upsertTask(k,t);runTaskNow(t)}),
+        el("button","Send to Termux","gold",async()=>{const t={id:uid(),text:x,state:"todo",result:"Sent to Termux worker…"};s.tasks.push(t);tab="Tasks";redo();await upsertTask(k,t)}),
         el("button","Delete","",async()=>{s.ideas.splice(i,1);redo();await syncRoom(k)})
       );
       u.append(li);
@@ -585,7 +565,7 @@ function chiefOfStaff(s,redo){
     }),
     el("button","Queue task for Termux worker","",async()=>{
       const chosen=actionable.find(t=>(t.id||t.text)===taskSel.value)||actionable[0];
-      const t={id:uid(),text:chosen.text,state:"todo",result:""};
+      const t={id:uid(),text:chosen.text,state:"todo",result:"Sent to Termux worker…"};
       S[targetSel.value].tasks.push(t);
       redo();await upsertTask(targetSel.value,t);
     })
