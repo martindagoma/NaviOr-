@@ -37,7 +37,6 @@ label.chk{display:flex;gap:8px;align-items:center;font-size:.9rem;color:#a1a1aa;
 label.chk input{width:auto;margin:0}
 details summary{cursor:pointer;color:#ffd36b;font-size:.92rem;margin:6px 0}
 
-/* Illuminum 5-part brain layout */
 .health{font-size:.78rem;color:#a1a1aa;text-align:center;padding:8px 10px;border:1px solid #27272a;border-radius:10px;background:#111114;margin-bottom:14px}
 .brain-wrap{display:flex;flex-direction:column;align-items:center;gap:10px;margin:8px 0 16px}
 .brain-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%}
@@ -63,7 +62,6 @@ const L={
 };
 const BODY=Object.values(L).map(x=>`- ${x[0]} (${x[1].split(" · ")[0]}): ${x[2]}`).join("\n");
 
-/* ---------- built-in mandates ---------- */
 const CORE=`NaviOr ("Navi"=prophet, "Or"=light) is one creative ecosystem of seven lights working as one body, founded by Martinda in Zambia. You are one part of it; each light has its own job and may ask another for help.
 REALITY: one student with a phone and a PC, near-zero budget, free tiers only. Based in Kitwe, Copperbelt, Zambia (UTC+2, ZMW). Most lights do not exist yet: take the first real step. Think of mobile-data limits and local channels (WhatsApp, Facebook Groups, YouTube, GitHub Pages, Netlify, Supabase). Never assume foreign payment gateways, paid SaaS, staff or big budgets.
 BUILT-IN MANDATES (always enforced):
@@ -71,6 +69,10 @@ BUILT-IN MANDATES (always enforced):
 2. Hard work: favor concrete, checkable deliverables over vague talk.
 3. Mistakes memory: study rejected items and reason codes so you do not repeat failures.
 4. Lane discipline: stay in the room's mandate and never repeat Done, Open, or Rejected items.`;
+
+const TASK_RULES=n=>`Return ONLY a JSON array of ${n} string${n>1?"s":""}. No markdown, no numbering.
+Each string is either a concrete action under 25 words with a checkable finish line, or a "[build] " deliverable under 45 words.
+BANNED verbs: brainstorm, explore, consider, plan, research options, create a strategy, leverage, optimize.`;
 
 const TECH_CONTEXT=`EXECUTION STACK: Android phone with Termux (Python 3 + requests) and a PC with VS Code. Static web apps on GitHub Pages / Netlify + Supabase REST (tables: navior_rooms, navior_tasks, navior_skills) + Cerebras / Groq / Gemini APIs + Buffer API. Zero paid cloud servers. Clean Python 3 + requests + stdlib.`;
 
@@ -87,8 +89,9 @@ const room=k=>{
 };
 Object.keys(L).forEach(room);
 
-let B={wins:[],rules:[],vault:"",habits:[],forgeHold:[]};
+let B={wins:[],rules:[],vault:"",habits:[],forgeHold:[],tools:[]};
 try{B=Object.assign(B,JSON.parse(localStorage.getItem("navior-brain"))||{})}catch(e){}
+if(!Array.isArray(B.tools))B.tools=[];
 const saveBrain=()=>{try{localStorage.setItem("navior-brain",JSON.stringify(B))}catch(e){}};
 
 const app=document.getElementById("app");
@@ -232,16 +235,18 @@ const skillBlock=(text,k,max=3)=>{
   return p.length?"\n\nACTIVE SKILLS:\n"+p.map(s=>`## ${s.name}\n${(s.body||"").slice(0,900)}`).join("\n\n"):"";
 };
 
-/* ---------- Memoria context builder ---------- */
+/* ---------- Memoria & Tools context ---------- */
 function memoriaContext(targetBranch="illuminum"){
   const s=S[targetBranch]||S.illuminum;
   const recentMistakes=(s.mistakes||[]).slice(0,4).map(m=>`[${m.reason}] ${m.text}${m.fix?" -> "+m.fix:""}`).join(" | ")||"none";
   const recentWins=B.wins.filter(w=>!targetBranch||w.branch===targetBranch||w.branch==="illuminum").slice(0,4).map(w=>`[${w.branch}] ${w.summary}`).join(" | ")||"none";
   const rules=B.rules.slice(-8).map(r=>`- ${r}`).join("\n")||"none";
+  const tools=B.tools.slice(-8).map(t=>`${t.name} (${t.tier}): ${t.spec}`).join(" | ")||"none";
   return `MEMORIA SNAPSHOT (${L[targetBranch][0]}):
 Target Mandate: ${L[targetBranch][2]}
 Goal: ${s.goal||"none"} | Now: ${s.pulse||"none"}
 Vault Facts: ${(B.vault||"none").slice(0,500)}
+Registered Tools: ${tools}
 Promoted Rules:\n${rules}
 Recent Wins: ${recentWins}
 Recent Mistakes (do not repeat): ${recentMistakes}`;
@@ -319,7 +324,6 @@ async function pullFromSupabase(silent=false){
   await pullSkills();
   if(!silent)redraw();
 }
-
 async function syncRoom(k){
   const s=S[k];s.dirty=true;saveLocal();if(!sbCfg())return;
   try{
@@ -344,7 +348,7 @@ async function deleteTaskDB(id){
   }catch(e){syncNote="Delete sync err: "+e.message}
 }
 
-/* ---------- shared UI helpers ---------- */
+/* ---------- shared helpers ---------- */
 function resultBox(text){
   const d=el("div","","reply");
   String(text).split(/(https?:\/\/[^\s<>"')]+)/g).forEach((part,i)=>{
@@ -361,6 +365,13 @@ function field(ph,fn,btnLabel="Add"){
 }
 const verifyNoFakeData=text=>!/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}|@[a-zA-Z0-9_]{3,}|https?:\/\/file\.io|base64|iVBOR/i.test(text);
 const parseTag=t=>{const m=String(t).match(/^\[([a-z]+)\]\s*/i);return m&&L[m[1].toLowerCase()]?m[1].toLowerCase():null};
+const parseList=(c,n=3)=>{
+  const a=c.indexOf("["),b=c.lastIndexOf("]");
+  if(a===-1||b<=a)throw Error("AI did not return a JSON array.");
+  const p=JSON.parse(c.slice(a,b+1));
+  if(!Array.isArray(p))throw Error("Response was not an array.");
+  return p.map(x=>String(x).trim()).filter(Boolean).slice(0,n);
+};
 
 function healthStrip(){
   const gate=S.illuminum.tasks.filter(t=>t.state==="suggest").length;
@@ -395,7 +406,7 @@ function supabaseBox(){
 function backupBox(){
   const wrap=el("div","","tools"),status=el("p","","muted");
   wrap.append(el("button","Export JSON","",()=>{
-    const blob=new Blob([JSON.stringify({v:6,rooms:S,skills:SK,brain:B},null,2)],{type:"application/json"});
+    const blob=new Blob([JSON.stringify({v:7,rooms:S,skills:SK,brain:B},null,2)],{type:"application/json"});
     const url=URL.createObjectURL(blob);
     const a=document.createElement("a");a.href=url;a.download="navior-backup.json";a.click();
     URL.revokeObjectURL(url);status.textContent="Downloaded navior-backup.json";
@@ -407,7 +418,7 @@ function backupBox(){
         if(!p||typeof p!=="object")throw Error("Invalid data");
         S={illuminum:{awake:true}};Object.assign(S,p.rooms||p);Object.keys(L).forEach(room);
         if(Array.isArray(p.skills)&&p.skills.length){SK=p.skills;saveSkills()}
-        if(p.brain&&typeof p.brain==="object"){B=Object.assign(B,p.brain);saveBrain()}
+        if(p.brain&&typeof p.brain==="object"){B=Object.assign(B,p.brain);if(!Array.isArray(B.tools))B.tools=[];saveBrain()}
         saveLocal();home();
       }catch(err){status.textContent="Import failed: "+err.message}
     }));
@@ -484,9 +495,9 @@ function openBrain(sub){
       btn.append(el("b",title),el("small",desc));return btn;
     };
     grid.append(
-      lobe("memoria","Memoria","Rules, facts, goals, wins & mistakes","top-l"),
-      lobe("ignis","Ignis","Systems ideas, critic & fact-check loop","top-r"),
-      lobe("logos","Logos","Approved queue + Web/Termux build bench","bot-l"),
+      lobe("memoria","Memoria","Rules, skills, vault, wins & mistakes","top-l"),
+      lobe("ignis","Ignis","Task generator & systems stress-test loop","top-r"),
+      lobe("logos","Logos","Tool registry + Web/Termux build bench","bot-l"),
       lobe("forge","The Forge","Finished outputs & routing to branches","bot-r")
     );
     const bg=lobe("basal","Basal Ganglia","Auto-gate to Logos & rule promotion","core");
@@ -502,7 +513,7 @@ function openBrain(sub){
   if(sub==="basal")return viewBasal();
 }
 
-/* 1. MEMORIA */
+/* 1. MEMORIA (with Add / Edit / Restore Skill Files) */
 function viewMemoria(){
   const s=S.illuminum,msg=el("p","","muted");
   app.append(el("h2","Memoria"),el("p","Ground-level source of truth. Every room pulls from here before deciding.","muted"));
@@ -536,22 +547,56 @@ function viewMemoria(){
     }catch(e){msg.textContent=e.message}
   }));
 
-  const mCard=el("div","","card");
-  mCard.append(el("b",`Built-in Skills (${SK.length})`));
+  /* Skill Files: Add, Edit, Delete custom, Restore defaults */
+  const skCard=el("div","","card");
+  skCard.append(el("b",`Skill Files (${SK.length})`),el("p","Core mandates are built in; add or edit skill sheets below.","muted"));
+
+  const addD=el("details");addD.append(el("summary","+ Add Skill File"));
+  const skName=el("input");skName.placeholder="Skill name (e.g. receipt-audit)";
+  const skDesc=el("input");skDesc.placeholder="Short description";
+  const skTrig=el("input");skTrig.placeholder="Trigger keywords, comma separated";
+  const skRooms=el("input");skRooms.placeholder="Rooms (optional): illuminum,fin,records";
+  const skBody=el("textarea");skBody.rows=4;skBody.placeholder="Rules/instructions for this skill...";
+  addD.append(skName,skDesc,skTrig,skRooms,skBody,el("button","Save Skill File","gold",async()=>{
+    const name=skName.value.trim().toLowerCase().replace(/[^a-z0-9-]+/g,"-").replace(/^-|-$/g,"");
+    if(!name||!skBody.value.trim())return;
+    const item={name,description:skDesc.value.trim(),triggers:skTrig.value.trim(),rooms:skRooms.value.trim(),body:skBody.value.trim()};
+    const i=SK.findIndex(x=>x.name===name);if(i>=0)SK[i]=Object.assign({},SK[i],item);else SK.push(item);
+    saveSkills();await pushSkills([item]);msg.textContent=`Saved skill "${name}".`;openBrain("memoria");
+  }));
+  skCard.append(addD);
+
   SK.forEach(sk=>{
-    const d=el("details");d.append(el("summary",sk.name+(sk.core?" · core":"")));
+    const isCore=sk.core||CORE_MANDATE_SKILLS.includes(sk.name);
+    const d=el("details");d.append(el("summary",sk.name+(isCore?" · core":"")));
+    const desc=el("input");desc.value=sk.description||"";desc.placeholder="Description";
+    const trig=el("input");trig.value=sk.triggers||"";trig.placeholder="Triggers";
     const body=el("textarea");body.rows=4;body.value=sk.body||"";
-    d.append(body,el("button","Save","",async()=>{sk.body=body.value;saveSkills();await pushSkills([sk]);msg.textContent="Skill saved."}));
-    mCard.append(d);
+    d.append(desc,trig,body,el("button","Save","gold",async()=>{
+      Object.assign(sk,{description:desc.value.trim(),triggers:trig.value.trim(),body:body.value});
+      saveSkills();await pushSkills([sk]);msg.textContent=`Updated ${sk.name}.`;
+    }));
+    if(!isCore){
+      d.append(el("button","Delete","",async()=>{
+        SK=SK.filter(x=>x!==sk);saveSkills();await deleteSkillDB(sk.name);openBrain("memoria");
+      }));
+    }
+    skCard.append(d);
   });
 
-  app.append(vCard,gCard,rCard,wCard,mCard,msg);
+  skCard.append(el("button","Restore Default Skills","",async()=>{
+    const added=[];
+    DEFAULT_SKILLS.forEach(def=>{if(!SK.some(x=>x.name===def.name)){const c=Object.assign({},def);SK.push(c);added.push(c)}});
+    saveSkills();await pushSkills(added);msg.textContent=`Restored ${added.length} default skill(s).`;openBrain("memoria");
+  }));
+
+  app.append(vCard,gCard,rCard,wCard,skCard,msg);
 }
 
-/* 2. IGNIS */
+/* 2. IGNIS (Task Generator + Systems Loop, duplicate-safe) */
 function viewIgnis(){
-  const msg=el("p","","muted"),outBox=el("div");
-  app.append(el("h2","Ignis"),el("p","Systems thinking, critic & fact-check loop. Sends straight to Basal Ganglia.","muted"));
+  const s=S.illuminum,msg=el("p","","muted"),outBox=el("div"),genList=el("div");
+  app.append(el("h2","Ignis"),el("p","Task generator & systems stress-test loop. Sends straight to Basal Ganglia.","muted"));
 
   const box=el("div","","card");
   const branchSel=el("select");
@@ -581,28 +626,15 @@ function viewIgnis(){
       const m=judged.match(/FINAL_TASK:\s*(.+)/i);
       const finalTask=(m?m[1].trim():raw).replace(/^\[[a-z]+\]\s*/i,"");
       const isPass=/VERDICT:\s*PASS/i.test(judged);
-
       let sent=false;
       const sendBtn=el("button",isPass?"Approve & Send to Basal Ganglia →":"Send to Basal Ganglia Gate","gold",async()=>{
-        if(sent)return;
-        sent=true;
-        sendBtn.disabled=true;
-        sendBtn.textContent="Sent";
+        if(sent)return;sent=true;sendBtn.disabled=true;sendBtn.textContent="Sent";
         const tagged=`[${br}] ${finalTask}`;
         const canAuto=isPass&&verifyNoFakeData(tagged)&&!!L[br];
-        const t={
-          id:uid(),
-          text:tagged,
-          state:canAuto?"todo":"suggest",
-          result:canAuto?"Auto-approved by Basal Ganglia → sent to Logos.":""
-        };
-        S.illuminum.tasks.push(t);
-        await upsertTask("illuminum",t);
-        ideaIn.value="";
-        outBox.replaceChildren();
-        msg.textContent=canAuto
-          ?`Auto-approved by Basal Ganglia → sent to Logos (${L[br][0]}).`
-          :`Held in Basal Ganglia manual gate (${L[br][0]}).`;
+        const t={id:uid(),text:tagged,state:canAuto?"todo":"suggest",result:canAuto?"Auto-approved by Basal Ganglia → sent to Logos.":""};
+        s.tasks.push(t);await upsertTask("illuminum",t);
+        ideaIn.value="";outBox.replaceChildren();
+        msg.textContent=canAuto?`Auto-approved → sent to Logos (${L[br][0]}).`:`Held in Basal Ganglia gate (${L[br][0]}).`;
         runBtn.disabled=false;
       });
       outBox.append(sendBtn);
@@ -611,15 +643,65 @@ function viewIgnis(){
     runBtn.disabled=false;
   });
 
-  box.append(branchSel,ideaIn,runBtn);
-  app.append(box,msg,outBox);
+  const genBtn=el("button","Generate 3 NaviOr Tasks","",async()=>{
+    const br=branchSel.value;
+    genBtn.disabled=true;genList.replaceChildren();
+    msg.textContent="Generating mandate-checked tasks from Memoria…";
+    try{
+      const raw=await callAI(
+        "illuminum",
+        CORE+"\n"+TASK_RULES(3)+skillBlock((s.goal||"")+" "+ideaIn.value+" build sort",br,2),
+        memoriaContext(br)+"\n\nFocus hint: "+(ideaIn.value.trim()||"advance goal from Now"),
+        0.5,"tasks",false,900
+      );
+      const items=parseList(raw,3).filter(verifyNoFakeData);
+      items.forEach(item=>{
+        const row=el("div","","card");
+        row.append(el("p",item));
+        let sent=false;
+        const b=el("button","Send to Basal Ganglia","gold",async()=>{
+          if(sent)return;sent=true;b.disabled=true;b.textContent="Sent";
+          const tagged=`[${br}] ${item.replace(/^\[[a-z]+\]\s*/i,"")}`;
+          const t={id:uid(),text:tagged,state:"todo",result:"Auto-approved by Basal Ganglia → sent to Logos."};
+          s.tasks.push(t);await upsertTask("illuminum",t);
+          msg.textContent=`Sent to Logos via Basal Ganglia (${L[br][0]}).`;
+        });
+        row.append(b);genList.append(row);
+      });
+      msg.textContent=`Generated ${items.length} task(s).`;
+    }catch(e){msg.textContent=e.message}
+    genBtn.disabled=false;
+  });
+
+  box.append(branchSel,ideaIn,el("div","","tools"),runBtn,genBtn);
+  app.append(box,msg,outBox,genList);
 }
 
-/* 3. LOGOS */
+/* 3. LOGOS (with Add-a-Tool box + Web/Termux queue) */
 function viewLogos(){
   const msg=el("p","","muted");
-  app.append(el("h2","Logos"),el("p","Approved queue from Basal Ganglia + Web/Termux build bench. Finished outputs go to The Forge.","muted"));
+  app.append(el("h2","Logos"),el("p","Tool registry + approved queue from Basal Ganglia. Finished outputs go to The Forge.","muted"));
 
+  /* Add-a-Tool Registry */
+  const tCard=el("div","","card");
+  tCard.append(el("b",`Tool Registry (${B.tools.length})`));
+  const tName=el("input");tName.placeholder="Tool name (e.g. receipt-ocr, buffer-bot)";
+  const tTier=el("select");
+  [["web","Web · instant"],["termux","Termux · worker"]].forEach(([v,lbl])=>{const o=el("option",lbl);o.value=v;tTier.append(o)});
+  const tSpec=el("input");tSpec.placeholder="Endpoint, script path, or command note";
+  tCard.append(tName,tTier,tSpec,el("button","Add Tool","gold",()=>{
+    if(!tName.value.trim())return;
+    B.tools.push({id:uid(),name:tName.value.trim(),tier:tTier.value,spec:tSpec.value.trim()});
+    saveBrain();openBrain("logos");
+  }));
+  B.tools.forEach((tl,i)=>{
+    const row=el("div");row.style.borderTop="1px solid #27272a";row.style.paddingTop="8px";row.style.marginTop="8px";
+    row.append(el("b",tl.name),el("span",tl.tier,"badge "+(tl.tier==="web"?"live":"build")),el("p",tl.spec||"","muted"));
+    row.append(el("button","Remove","",()=>{B.tools.splice(i,1);saveBrain();openBrain("logos")}));
+    tCard.append(row);
+  });
+
+  /* Incoming approved queue from Basal Ganglia */
   const queue=S.illuminum.tasks.filter(t=>t.state==="todo"||t.state==="working");
   const qCard=el("div","","card");
   qCard.append(el("b",`Active Work Queue (${queue.length})`));
@@ -631,20 +713,11 @@ function viewLogos(){
       buildBtn.disabled=true;msg.textContent="Executing in Logos…";
       try{
         const br=parseTag(t.text)||"illuminum";
-        const res=await callAI(
-          "illuminum",
-          CORE+"\n"+TECH_CONTEXT+skillBlock(t.text+" coding calculator information-sorting",br,3)+"\nProduce the exact deliverable cleanly (runnable code, ZMW calc, or structured spec).",
-          memoriaContext(br)+"\n\nTASK:\n"+t.text,
-          0.3,"code",false,2200
-        );
-        t.result=res;
-        t.state="review";
-        await upsertTask("illuminum",t);
-        openBrain("forge");
+        const res=await callAI("illuminum",CORE+"\n"+TECH_CONTEXT+skillBlock(t.text+" coding calculator information-sorting",br,3)+"\nProduce the exact deliverable cleanly.",memoriaContext(br)+"\n\nTASK:\n"+t.text,0.3,"code",false,2200);
+        t.result=res;t.state="review";await upsertTask("illuminum",t);openBrain("forge");
       }catch(e){msg.textContent=e.message;buildBtn.disabled=false}
     });
-    item.append(buildBtn);
-    qCard.append(item);
+    item.append(buildBtn);qCard.append(item);
   });
 
   const bench=el("div","","card");
@@ -658,47 +731,35 @@ function viewLogos(){
     try{
       const res=await callAI("illuminum",CORE+"\n"+TECH_CONTEXT+skillBlock(q+" "+mode.value,"illuminum",3),memoriaContext("illuminum")+"\n\nREQUEST:\n"+q,0.3,"code",false,2200);
       const t={id:uid(),text:`[illuminum] ${q.slice(0,120)}`,state:"review",result:res};
-      S.illuminum.tasks.push(t);await upsertTask("illuminum",t);
-      promptIn.value="";openBrain("forge");
+      S.illuminum.tasks.push(t);await upsertTask("illuminum",t);promptIn.value="";openBrain("forge");
     }catch(e){msg.textContent=e.message}
   }));
 
-  app.append(qCard,bench,msg);
+  app.append(tCard,qCard,bench,msg);
 }
 
 /* 4. THE FORGE */
 function viewForge(){
   const msg=el("p","","muted");
   app.append(el("h2","The Forge"),el("p","Finished outputs only. Approve to record in Memoria and route to the target branch.","muted"));
-
   const items=S.illuminum.tasks.filter(t=>t.state==="review");
   if(!items.length){app.append(el("p","No finished outputs yet. Execute a task in Logos.","muted"));return}
-
   items.forEach(t=>{
     const card=el("div","","card");
     const br=parseTag(t.text)||"illuminum";
     card.append(el("b",t.text),el("span","ready","badge live"));
     if(t.result)card.append(resultBox(t.result));
-
     const routeSel=el("select");
     Object.keys(L).forEach(k=>{const o=el("option","Route to: "+L[k][0]);o.value=k;routeSel.append(o)});
     routeSel.value=br;
-
     const row=el("div","","tools");
     row.append(
       el("button","Approve, Record Win & Route","gold",async()=>{
-        const dest=routeSel.value;
-        t.state="done";
+        const dest=routeSel.value;t.state="done";
         B.wins=[{branch:dest,summary:t.text.replace(/^\[[a-z]+\]\s*/i,"").slice(0,140),at:Date.now()},...B.wins].slice(0,40);
         saveBrain();
-        if(dest!=="illuminum"){
-          S.illuminum.tasks=S.illuminum.tasks.filter(x=>x!==t);
-          S[dest].tasks.push(t);
-          await upsertTask(dest,t);
-        }else{
-          await upsertTask("illuminum",t);
-        }
-        msg.textContent=`Recorded win in Memoria & sent to ${L[dest][0]}.`;
+        if(dest!=="illuminum"){S.illuminum.tasks=S.illuminum.tasks.filter(x=>x!==t);S[dest].tasks.push(t);await upsertTask(dest,t)}
+        else await upsertTask("illuminum",t);
         openBrain("forge");
       }),
       el("button","Send Back to Logos","",async()=>{
@@ -706,8 +767,7 @@ function viewForge(){
         await upsertTask("illuminum",t);openBrain("forge");
       })
     );
-    card.append(routeSel,row);
-    app.append(card);
+    card.append(routeSel,row);app.append(card);
   });
   app.append(msg);
 }
@@ -727,9 +787,7 @@ function viewBasal(){
       const v=ci.value.trim();if(!v)return;
       const ok=verifyNoFakeData(v)&&v.length>=8;
       const t={id:uid(),text:v,state:ok?"todo":"suggest",result:ok?"Auto-approved by Basal Ganglia → sent to Logos.":""};
-      s.tasks.push(t);ci.value="";await upsertTask("illuminum",t);
-      msg.textContent=ok?"Auto-approved → sent to Logos.":"Held in Go/No-Go queue.";
-      openBrain("basal");
+      s.tasks.push(t);ci.value="";await upsertTask("illuminum",t);openBrain("basal");
     })
   );
   capCard.append(ci,row);
