@@ -87,7 +87,6 @@ const room=k=>{
 };
 Object.keys(L).forEach(room);
 
-// Brain-wide state (Memoria vault, verified wins, promoted rules, Ignis queue, habits)
 let B={wins:[],rules:[],vault:"",habits:[],forgeHold:[]};
 try{B=Object.assign(B,JSON.parse(localStorage.getItem("navior-brain"))||{})}catch(e){}
 const saveBrain=()=>{try{localStorage.setItem("navior-brain",JSON.stringify(B))}catch(e){}};
@@ -233,7 +232,7 @@ const skillBlock=(text,k,max=3)=>{
   return p.length?"\n\nACTIVE SKILLS:\n"+p.map(s=>`## ${s.name}\n${(s.body||"").slice(0,900)}`).join("\n\n"):"";
 };
 
-/* ---------- Memoria context builder (always drawn before decisions) ---------- */
+/* ---------- Memoria context builder ---------- */
 function memoriaContext(targetBranch="illuminum"){
   const s=S[targetBranch]||S.illuminum;
   const recentMistakes=(s.mistakes||[]).slice(0,4).map(m=>`[${m.reason}] ${m.text}${m.fix?" -> "+m.fix:""}`).join(" | ")||"none";
@@ -360,16 +359,16 @@ function field(ph,fn,btnLabel="Add"){
   const w=el("div");w.append(i,el("button",btnLabel,"",()=>{if(i.value.trim()){const v=i.value.trim();i.value="";fn(v)}}));
   return w;
 }
-const isBuild=t=>/^\[build\]/i.test(t);
 const verifyNoFakeData=text=>!/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}|@[a-zA-Z0-9_]{3,}|https?:\/\/file\.io|base64|iVBOR/i.test(text);
 const parseTag=t=>{const m=String(t).match(/^\[([a-z]+)\]\s*/i);return m&&L[m[1].toLowerCase()]?m[1].toLowerCase():null};
 
 function healthStrip(){
-  const pending=Object.keys(L).reduce((n,k)=>n+S[k].tasks.filter(t=>t.state==="review"||t.state==="suggest").length,0);
-  const working=Object.keys(L).reduce((n,k)=>n+S[k].tasks.filter(t=>t.state==="working").length,0);
+  const gate=S.illuminum.tasks.filter(t=>t.state==="suggest").length;
+  const logos=S.illuminum.tasks.filter(t=>t.state==="todo"||t.state==="working").length;
+  const forge=S.illuminum.tasks.filter(t=>t.state==="review").length;
   const first=chain("illuminum","tasks")[0];
   const aiLabel=first?`${AI[first.p][0]}:${first.model}`:"No AI key";
-  return el("div",`SB: ${sbCfg()?syncNote:"Local"} · AI: ${aiLabel} · Calls: ${calls()}/${cap()} · Gate: ${pending} · Termux: ${working}`,"health");
+  return el("div",`SB: ${sbCfg()?syncNote:"Local"} · AI: ${aiLabel} · Gate: ${gate} · Logos: ${logos} · Forge: ${forge}`,"health");
 }
 
 /* ---------- settings ---------- */
@@ -396,7 +395,7 @@ function supabaseBox(){
 function backupBox(){
   const wrap=el("div","","tools"),status=el("p","","muted");
   wrap.append(el("button","Export JSON","",()=>{
-    const blob=new Blob([JSON.stringify({v:5,rooms:S,skills:SK,brain:B},null,2)],{type:"application/json"});
+    const blob=new Blob([JSON.stringify({v:6,rooms:S,skills:SK,brain:B},null,2)],{type:"application/json"});
     const url=URL.createObjectURL(blob);
     const a=document.createElement("a");a.href=url;a.download="navior-backup.json";a.click();
     URL.revokeObjectURL(url);status.textContent="Downloaded navior-backup.json";
@@ -476,7 +475,7 @@ function openBrain(sub){
     app.replaceChildren(
       el("button","← Body","",()=>history.back()),
       el("h1","Illuminum"),
-      el("p","5-Part Brain · All decisions draw from Memoria","sub"),
+      el("p","Ignis → Basal Ganglia → Logos → The Forge → Branch","sub"),
       healthStrip()
     );
     const wrap=el("div","","brain-wrap"),grid=el("div","","brain-grid");
@@ -487,16 +486,15 @@ function openBrain(sub){
     grid.append(
       lobe("memoria","Memoria","Rules, facts, goals, wins & mistakes","top-l"),
       lobe("ignis","Ignis","Systems ideas, critic & fact-check loop","top-r"),
-      lobe("logos","Logos","Code, ZMW math, Web vs Termux tools","bot-l"),
-      lobe("forge","The Forge","Execute, route to Lights & record wins","bot-r")
+      lobe("logos","Logos","Approved queue + Web/Termux build bench","bot-l"),
+      lobe("forge","The Forge","Finished outputs & routing to branches","bot-r")
     );
-    const bg=lobe("basal","Basal Ganglia","Go/No-Go gate, triage inbox & rule promotion","core");
+    const bg=lobe("basal","Basal Ganglia","Auto-gate to Logos & rule promotion","core");
     wrap.append(grid,bg);
     app.append(wrap);
     return;
   }
-  const back=()=>history.back();
-  app.replaceChildren(el("button","← Brain","",back),healthStrip());
+  app.replaceChildren(el("button","← Brain","",()=>history.back()),healthStrip());
   if(sub==="memoria")return viewMemoria();
   if(sub==="ignis")return viewIgnis();
   if(sub==="logos")return viewLogos();
@@ -510,8 +508,8 @@ function viewMemoria(){
   app.append(el("h2","Memoria"),el("p","Ground-level source of truth. Every room pulls from here before deciding.","muted"));
 
   const vCard=el("div","","card");
-  vCard.append(el("b","Brand & Ground-Truth Vault"),el("p","Real contacts, offers, links, client specs, Do/Don'ts.","muted"));
-  const vt=el("textarea");vt.rows=4;vt.value=B.vault||"";vt.placeholder="Add real numbers, approved links, client rules (never invented)...";
+  vCard.append(el("b","Brand & Ground-Truth Vault"));
+  const vt=el("textarea");vt.rows=4;vt.value=B.vault||"";vt.placeholder="Real numbers, approved links, client specs, Do/Don'ts...";
   vCard.append(vt,el("button","Save Vault","gold",()=>{B.vault=vt.value;saveBrain();msg.textContent="Vault saved."}));
 
   const gCard=el("div","","card");
@@ -529,12 +527,12 @@ function viewMemoria(){
   wCard.append(el("b",`Verified Wins (${B.wins.length})`));
   const wul=el("ul");B.wins.slice(0,8).forEach(w=>wul.append(el("li",`[${L[w.branch]?L[w.branch][0]:w.branch}] ${w.summary}`,"muted")));
   wCard.append(wul,el("button","Weekly Sleep / Consolidate","gold",async()=>{
-    msg.textContent="Consolidating wins & mistakes into 3 crisp rules…";
+    msg.textContent="Consolidating wins & mistakes…";
     try{
       const data=`WINS:\n${B.wins.slice(0,12).map(w=>w.summary).join("\n")}\n\nMISTAKES:\n${s.mistakes.slice(0,12).map(m=>`[${m.reason}] ${m.text} -> ${m.fix}`).join("\n")}`;
-      const out=await callAI("illuminum",CORE+"\nCompress these wins and mistakes into at most 3 short, concrete rules for NaviOr. Return ONLY bullet lines.",data,0.2,"tasks",false,500);
+      const out=await callAI("illuminum",CORE+"\nCompress these into at most 3 short, concrete rules. Return ONLY bullet lines.",data,0.2,"tasks",false,500);
       wCard.append(resultBox(out));
-      msg.textContent="Consolidation complete. Copy any keeper into Promoted Rules above.";
+      msg.textContent="Consolidation complete.";
     }catch(e){msg.textContent=e.message}
   }));
 
@@ -552,17 +550,18 @@ function viewMemoria(){
 
 /* 2. IGNIS */
 function viewIgnis(){
-  const s=S.illuminum,msg=el("p","","muted"),outBox=el("div");
-  app.append(el("h2","Ignis"),el("p","Systems thinking, critic & fact-check loop. Strictly NaviOr / client-automation systems.","muted"));
+  const msg=el("p","","muted"),outBox=el("div");
+  app.append(el("h2","Ignis"),el("p","Systems thinking, critic & fact-check loop. Sends straight to Basal Ganglia.","muted"));
 
   const box=el("div","","card");
   const branchSel=el("select");
   Object.keys(L).forEach(k=>{const o=el("option","Tag Branch: "+L[k][0]);o.value=k;branchSel.append(o)});
-  const ideaIn=el("textarea");ideaIn.rows=3;ideaIn.placeholder="Type a raw idea or client request (e.g. automate WhatsApp orders for a boutique)...";
+  const ideaIn=el("textarea");ideaIn.rows=3;ideaIn.placeholder="Type a raw idea or client request...";
 
-  const runLoop=async()=>{
+  const runBtn=el("button","Run Ignis Loop (Context → System → Critic → Judge)","gold",async()=>{
     const raw=ideaIn.value.trim();if(!raw)return;
     const br=branchSel.value;
+    runBtn.disabled=true;outBox.replaceChildren();
     msg.textContent="1/2 Contexting from Memoria & building systems blueprint…";
     try{
       const draft=await callAI(
@@ -580,69 +579,105 @@ function viewIgnis(){
       );
       outBox.replaceChildren(resultBox(draft+"\n\n--- JUDGE ---\n"+judged));
       const m=judged.match(/FINAL_TASK:\s*(.+)/i);
-      const finalTask=m?m[1].trim():`[${br}] ${raw}`;
-      outBox.append(el("button","Send to Basal Ganglia Gate","gold",async()=>{
-        const t={id:uid(),text:`[${br}] ${finalTask.replace(/^\[[a-z]+\]\s*/i,"")}`,state:"suggest",result:""};
-        S.illuminum.tasks.push(t);await upsertTask("illuminum",t);
-        msg.textContent="Sent to Basal Ganglia for Go/No-Go approval.";
-      }));
-      msg.textContent="Ignis loop complete.";
-    }catch(e){msg.textContent=e.message}
-  };
+      const finalTask=(m?m[1].trim():raw).replace(/^\[[a-z]+\]\s*/i,"");
+      const isPass=/VERDICT:\s*PASS/i.test(judged);
 
-  box.append(branchSel,ideaIn,el("button","Run Ignis Loop (Context → System → Critic → Judge)","gold",runLoop));
+      let sent=false;
+      const sendBtn=el("button",isPass?"Approve & Send to Basal Ganglia →":"Send to Basal Ganglia Gate","gold",async()=>{
+        if(sent)return;
+        sent=true;
+        sendBtn.disabled=true;
+        sendBtn.textContent="Sent";
+        const tagged=`[${br}] ${finalTask}`;
+        const canAuto=isPass&&verifyNoFakeData(tagged)&&!!L[br];
+        const t={
+          id:uid(),
+          text:tagged,
+          state:canAuto?"todo":"suggest",
+          result:canAuto?"Auto-approved by Basal Ganglia → sent to Logos.":""
+        };
+        S.illuminum.tasks.push(t);
+        await upsertTask("illuminum",t);
+        ideaIn.value="";
+        outBox.replaceChildren();
+        msg.textContent=canAuto
+          ?`Auto-approved by Basal Ganglia → sent to Logos (${L[br][0]}).`
+          :`Held in Basal Ganglia manual gate (${L[br][0]}).`;
+        runBtn.disabled=false;
+      });
+      outBox.append(sendBtn);
+      msg.textContent="Ignis loop complete. Tap Approve once.";
+    }catch(e){msg.textContent=e.message}
+    runBtn.disabled=false;
+  });
+
+  box.append(branchSel,ideaIn,runBtn);
   app.append(box,msg,outBox);
 }
 
 /* 3. LOGOS */
 function viewLogos(){
-  const msg=el("p","","muted"),outBox=el("div");
-  app.append(el("h2","Logos"),el("p","2-tier powerhouse: Web Bench (instant) vs Termux Bench (Python worker).","muted"));
+  const msg=el("p","","muted");
+  app.append(el("h2","Logos"),el("p","Approved queue from Basal Ganglia + Web/Termux build bench. Finished outputs go to The Forge.","muted"));
 
-  const reg=el("div","","card");
-  reg.append(el("b","Tool Registry"),el("div","","muted"));
-  reg.append(
-    el("p","• JS / HTML / ZMW Math / CSV builder "),el("span","Web · instant","badge live"),
-    el("p","• Python scripts, file I/O, polling "),el("span","Termux · worker","badge build")
-  );
+  const queue=S.illuminum.tasks.filter(t=>t.state==="todo"||t.state==="working");
+  const qCard=el("div","","card");
+  qCard.append(el("b",`Active Work Queue (${queue.length})`));
+  if(!queue.length)qCard.append(el("p","No approved tasks waiting in Logos.","muted"));
+  queue.forEach(t=>{
+    const item=el("div");item.style.borderTop="1px solid #27272a";item.style.paddingTop="8px";item.style.marginTop="8px";
+    item.append(el("p",t.text),el("span",t.state,"badge work"));
+    const buildBtn=el("button","Execute in Logos → Forge","gold",async()=>{
+      buildBtn.disabled=true;msg.textContent="Executing in Logos…";
+      try{
+        const br=parseTag(t.text)||"illuminum";
+        const res=await callAI(
+          "illuminum",
+          CORE+"\n"+TECH_CONTEXT+skillBlock(t.text+" coding calculator information-sorting",br,3)+"\nProduce the exact deliverable cleanly (runnable code, ZMW calc, or structured spec).",
+          memoriaContext(br)+"\n\nTASK:\n"+t.text,
+          0.3,"code",false,2200
+        );
+        t.result=res;
+        t.state="review";
+        await upsertTask("illuminum",t);
+        openBrain("forge");
+      }catch(e){msg.textContent=e.message;buildBtn.disabled=false}
+    });
+    item.append(buildBtn);
+    qCard.append(item);
+  });
 
   const bench=el("div","","card");
-  bench.append(el("b","Build & Calculate Bench"));
+  bench.append(el("b","Direct Build & Calculate Bench"));
   const mode=el("select");
-  [["code","Code / Script (Python or single-file HTML)"],["calc","Calculator / ZMW Reconciliation / Budget"],["sort","Data Sort / Schema / JSON"]].forEach(([v,lbl])=>{const o=el("option",lbl);o.value=v;mode.append(o)});
-  const promptIn=el("textarea");promptIn.rows=3;promptIn.placeholder="Describe the script, ZMW calculation, or template to produce...";
-
-  bench.append(mode,promptIn,el("button","Run in Logos","gold",async()=>{
+  [["code","Code / Script"],["calc","Calculator / ZMW Reconciliation"],["sort","Data Sort / Schema"]].forEach(([v,lbl])=>{const o=el("option",lbl);o.value=v;mode.append(o)});
+  const promptIn=el("textarea");promptIn.rows=2;promptIn.placeholder="Describe a quick script, calculation, or template...";
+  bench.append(mode,promptIn,el("button","Run Direct → Forge","gold",async()=>{
     const q=promptIn.value.trim();if(!q)return;
     msg.textContent="Running in Logos…";
     try{
-      const sys=CORE+"\n"+TECH_CONTEXT+skillBlock(q+" "+mode.value+" coding calculator information-sorting","illuminum",3)+"\nProduce the exact deliverable cleanly. Show every calculation step in ZMW or runnable code with 2-line how-to-run comment.";
-      const res=await callAI("illuminum",sys,memoriaContext("illuminum")+"\n\nREQUEST:\n"+q,0.3,"code",false,2200);
-      outBox.replaceChildren(resultBox(res));
-      outBox.append(el("button","Queue as Termux Build","",async()=>{
-        const t={id:uid(),text:"[build] "+q.slice(0,120),state:"todo",result:"Sent to Termux worker…"};
-        S.illuminum.tasks.push(t);await upsertTask("illuminum",t);
-        msg.textContent="Queued for Termux worker.";
-      }));
-      msg.textContent="Done.";
+      const res=await callAI("illuminum",CORE+"\n"+TECH_CONTEXT+skillBlock(q+" "+mode.value,"illuminum",3),memoriaContext("illuminum")+"\n\nREQUEST:\n"+q,0.3,"code",false,2200);
+      const t={id:uid(),text:`[illuminum] ${q.slice(0,120)}`,state:"review",result:res};
+      S.illuminum.tasks.push(t);await upsertTask("illuminum",t);
+      promptIn.value="";openBrain("forge");
     }catch(e){msg.textContent=e.message}
   }));
 
-  app.append(reg,bench,msg,outBox);
+  app.append(qCard,bench,msg);
 }
 
 /* 4. THE FORGE */
 function viewForge(){
   const msg=el("p","","muted");
-  app.append(el("h2","The Forge"),el("p","Workstation: pull approved tasks, route outputs to branches, write wins to Memoria.","muted"));
+  app.append(el("h2","The Forge"),el("p","Finished outputs only. Approve to record in Memoria and route to the target branch.","muted"));
 
-  const items=S.illuminum.tasks.filter(t=>t.state==="todo"||t.state==="working"||t.state==="review");
-  if(!items.length){app.append(el("p","Nothing in The Forge right now. Approve a task in Basal Ganglia.","muted"));return}
+  const items=S.illuminum.tasks.filter(t=>t.state==="review");
+  if(!items.length){app.append(el("p","No finished outputs yet. Execute a task in Logos.","muted"));return}
 
   items.forEach(t=>{
     const card=el("div","","card");
     const br=parseTag(t.text)||"illuminum";
-    card.append(el("b",t.text),el("span",t.state,"badge "+(t.state==="review"?"live":"work")));
+    card.append(el("b",t.text),el("span","ready","badge live"));
     if(t.result)card.append(resultBox(t.result));
 
     const routeSel=el("select");
@@ -651,7 +686,7 @@ function viewForge(){
 
     const row=el("div","","tools");
     row.append(
-      el("button","Approve & Record Win","gold",async()=>{
+      el("button","Approve, Record Win & Route","gold",async()=>{
         const dest=routeSel.value;
         t.state="done";
         B.wins=[{branch:dest,summary:t.text.replace(/^\[[a-z]+\]\s*/i,"").slice(0,140),at:Date.now()},...B.wins].slice(0,40);
@@ -663,11 +698,11 @@ function viewForge(){
         }else{
           await upsertTask("illuminum",t);
         }
-        msg.textContent=`Recorded win in Memoria & routed to ${L[dest][0]}.`;
+        msg.textContent=`Recorded win in Memoria & sent to ${L[dest][0]}.`;
         openBrain("forge");
       }),
-      el("button","Hold → Logos","",async()=>{
-        t.state="todo";t.result=(t.result||"")+"\n[Held in Forge -> needs Logos tweak]";
+      el("button","Send Back to Logos","",async()=>{
+        t.state="todo";t.result=(t.result||"")+"\n[Returned from Forge -> needs Logos revision]";
         await upsertTask("illuminum",t);openBrain("forge");
       })
     );
@@ -680,30 +715,34 @@ function viewForge(){
 /* 5. BASAL GANGLIA */
 function viewBasal(){
   const s=S.illuminum,msg=el("p","","muted");
-  app.append(el("h2","Basal Ganglia"),el("p","Gatekeeper: universal triage, Go/No-Go queue & self-improvement promotions.","muted"));
+  app.append(el("h2","Basal Ganglia"),el("p","Gatekeeper: auto-approves aligned tasks straight to Logos; holds flagged ones for you.","muted"));
 
-  // Universal Quick Capture
   const capCard=el("div","","card");
   capCard.append(el("b","Universal Capture & Triage"));
-  const ci=el("input");ci.placeholder="Dump a fact, idea, or tool need...";
+  const ci=el("input");ci.placeholder="Dump a fact, idea, or task...";
   const row=el("div","","tools");
   row.append(
-    el("button","→ Memoria","",()=>{if(!ci.value.trim())return;B.vault=(B.vault?B.vault+"\n":"")+ci.value.trim();saveBrain();ci.value="";msg.textContent="Saved to Memoria vault."}),
-    el("button","→ Ignis (suggest)","gold",async()=>{if(!ci.value.trim())return;const t={id:uid(),text:ci.value.trim(),state:"suggest",result:""};s.tasks.push(t);ci.value="";await upsertTask("illuminum",t);openBrain("basal")}),
-    el("button","→ Logos (Termux)","",async()=>{if(!ci.value.trim())return;const t={id:uid(),text:"[build] "+ci.value.trim(),state:"todo",result:"Sent to Termux worker…"};s.tasks.push(t);ci.value="";await upsertTask("illuminum",t);openBrain("basal")})
+    el("button","→ Memoria","",()=>{if(!ci.value.trim())return;B.vault=(B.vault?B.vault+"\n":"")+ci.value.trim();saveBrain();ci.value="";msg.textContent="Saved to Memoria."}),
+    el("button","→ Auto-Gate to Logos","gold",async()=>{
+      const v=ci.value.trim();if(!v)return;
+      const ok=verifyNoFakeData(v)&&v.length>=8;
+      const t={id:uid(),text:v,state:ok?"todo":"suggest",result:ok?"Auto-approved by Basal Ganglia → sent to Logos.":""};
+      s.tasks.push(t);ci.value="";await upsertTask("illuminum",t);
+      msg.textContent=ok?"Auto-approved → sent to Logos.":"Held in Go/No-Go queue.";
+      openBrain("basal");
+    })
   );
   capCard.append(ci,row);
 
-  // Go / No-Go Gate
   const gate=el("div","","card");
-  gate.append(el("b","Go / No-Go Queue"));
+  gate.append(el("b","Flagged / Manual Gate"));
   const pending=s.tasks.filter(t=>t.state==="suggest");
-  if(!pending.length)gate.append(el("p","No suggested tasks waiting.","muted"));
+  if(!pending.length)gate.append(el("p","Clear — aligned tasks auto-route to Logos.","muted"));
   pending.forEach(t=>{
     const item=el("div");item.style.borderTop="1px solid #27272a";item.style.paddingTop="8px";item.style.marginTop="8px";
     item.append(el("p",t.text));
     item.append(
-      el("button","GO → Termux/Forge","gold",async()=>{t.state="todo";t.result="Sent to Termux worker…";await upsertTask("illuminum",t);openBrain("basal")}),
+      el("button","GO → Logos","gold",async()=>{t.state="todo";t.result="Approved → sent to Logos.";await upsertTask("illuminum",t);openBrain("basal")}),
       el("button","NO-GO (Reject)","",async()=>{
         const reason=prompt("Reason tag ("+REJECT_REASONS.join(", ")+"):", "generic_fluff")||"mandate_fail";
         const fix=prompt("1-line fix note:","")||"";
@@ -716,19 +755,17 @@ function viewBasal(){
     gate.append(item);
   });
 
-  // Self-Improvement Pattern Promotion
   const prom=el("div","","card");
-  prom.append(el("b","Pattern Promotion (Self-Improvement)"));
-  const counts={};
-  s.mistakes.forEach(m=>{counts[m.reason]=(counts[m.reason]||0)+1});
+  prom.append(el("b","Pattern Promotion"));
+  const counts={};s.mistakes.forEach(m=>{counts[m.reason]=(counts[m.reason]||0)+1});
   const hot=Object.entries(counts).filter(([,c])=>c>=2);
   if(!hot.length)prom.append(el("p","No repeated mistake tags yet (2+ triggers promotion).","muted"));
   hot.forEach(([tag,c])=>{
     const li=el("div");li.style.margin="6px 0";
     li.append(el("span",`[${tag}] × ${c} `,"badge err"),el("button","Promote to Memoria Rule","gold",()=>{
-      const rule=`Never repeat "${tag}" errors (${c}x logged). Fix before output.`;
+      const rule=`Never repeat "${tag}" errors (${c}x logged).`;
       if(!B.rules.includes(rule))B.rules.push(rule);
-      saveBrain();msg.textContent="Promoted rule into Memoria.";openBrain("basal");
+      saveBrain();openBrain("basal");
     }));
     prom.append(li);
   });
@@ -751,7 +788,7 @@ function open(k){
     if(t.result)li.append(resultBox(t.result));
     li.append(el("br"));
     if(t.state!=="done")li.append(el("button","Done","gold",async()=>{t.state="done";redo();await upsertTask(k,t)}));
-    li.append(el("button","Send to Illuminum Forge","",async()=>{
+    li.append(el("button","Send to Illuminum Logos","",async()=>{
       s.tasks=s.tasks.filter(x=>x!==t);t.text=`[${k}] `+t.text.replace(/^\[[a-z]+\]\s*/i,"");t.state="todo";
       S.illuminum.tasks.push(t);redo();await upsertTask("illuminum",t);
     }));
