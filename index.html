@@ -63,7 +63,7 @@ When the goal can be advanced by something made in code, include at least one [b
 BANNED as a verb: brainstorm, explore, consider, plan, research options, create a strategy, leverage, optimize.
 Anchor on the GAP between "Now" and "Goal", using the RESEARCH BRIEF and MISTAKE LESSONS.`;
 
-const TECH_CONTEXT=`EXECUTION STACK: Android phone with Termux (Python 3 + requests) and a PC with VS Code. Static web apps on GitHub Pages / Netlify + Supabase REST (tables: navior_rooms, navior_tasks, navior_skills) + Groq API + Buffer API. Zero paid cloud servers. Clean Python 3 + requests + stdlib.`;
+const TECH_CONTEXT=`EXECUTION STACK: Android phone with Termux (Python 3 + requests) and a PC with VS Code. Static web apps on GitHub Pages / Netlify + Supabase REST (tables: navior_rooms, navior_tasks, navior_skills) + Cerebras / Groq / Gemini APIs + Buffer API. Zero paid cloud servers. Clean Python 3 + requests + stdlib.`;
 
 const REJECT_REASONS=["off_voice","wrong_fact","generic_fluff","wrong_division","bad_formatting","mandate_fail"];
 
@@ -87,14 +87,24 @@ let currentRoom=null,syncNote="Local mode",skillNote="",note="",lastSig="";
 function saveLocal(){try{localStorage.setItem("navior",JSON.stringify(S))}catch(e){}}
 function el(t,text,cls,fn){const e=document.createElement(t);if(text!==undefined&&text!==null)e.textContent=text;if(cls)e.className=cls;if(fn)e.onclick=fn;return e}
 
-/* ---------- AI providers, fallback chain, daily cap ---------- */
+/* ---------- AI providers, presets, fallback chain, daily cap ---------- */
 const AI={
+  cerebras:["Cerebras","qwen-3.8-27b","https://api.cerebras.ai/v1/chat/completions"],
   groq:["Groq","openai/gpt-oss-120b","https://api.groq.com/openai/v1/chat/completions"],
   gemini:["Gemini","gemini-2.5-flash-lite","https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"],
   claude:["Claude","claude-haiku-4-5-20251001","https://api.anthropic.com/v1/messages"],
   grok:["Grok","","https://api.x.ai/v1/chat/completions"],
-  openrouter:["OpenRouter","meta-llama/llama-3.3-70b-instruct:free","https://openrouter.ai/api/v1/chat/completions"]
+  openrouter:["OpenRouter","openrouter/free","https://openrouter.ai/api/v1/chat/completions"]
 };
+
+const MODEL_PRESETS={
+  cerebras:["qwen-3.8-27b","gpt-oss-120b","inkling-2-small"],
+  groq:["openai/gpt-oss-120b"],
+  gemini:["gemini-2.5-flash-lite"],
+  claude:["claude-haiku-4-5-20251001"],
+  openrouter:["openrouter/free"]
+};
+
 const ROLES={research:"Research AI",ideas:"Ideas AI",tasks:"Tasks AI",code:"Code AI"};
 
 ["illuminum",...Object.keys(L)].forEach(k=>{const key=get(`navior-ai-key-${k}`),p=get(`navior-ai-prov-${k}`)||"groq";if(key&&AI[p]&&!get("navior-key-"+p))set("navior-key-"+p,key)});
@@ -108,9 +118,23 @@ function spend(){
   set("navior-calls-"+today(),String(calls()+1));
 }
 
-const provOf=(k,role)=>get(`navior-role-${k}-${role}`)||"groq";
+const provOf=(k,role)=>get(`navior-role-${k}-${role}`)||(role==="research"?"gemini":"cerebras");
 const mkAI=p=>{const key=get("navior-key-"+p);return key&&AI[p]?{p,key,model:get("navior-model-"+p)||AI[p][1],url:AI[p][2]}:null};
-const chain=(k,role)=>{const first=provOf(k,role);return [first,...Object.keys(AI).filter(x=>x!==first)].map(mkAI).filter(a=>a&&a.model)};
+const chain=(k,role)=>{
+  const first=provOf(k,role);
+  const fbP=get("navior-fallback-prov"),fbM=get("navior-fallback-model");
+  const list=[];
+  const pushProv=(p,overrideModel)=>{
+    const a=mkAI(p);
+    if(!a)return;
+    if(overrideModel)a.model=overrideModel;
+    if(a.model&&!list.some(x=>x.p===a.p&&x.model===a.model))list.push(a);
+  };
+  pushProv(first);
+  if(fbP)pushProv(fbP,fbM);
+  Object.keys(AI).filter(x=>x!==first&&x!==fbP).forEach(x=>pushProv(x));
+  return list;
+};
 
 async function post(url,headers,body){
   const r=await fetch(url,{method:"POST",headers:Object.assign({"Content-Type":"application/json"},headers),body:JSON.stringify(body)});
@@ -138,12 +162,12 @@ async function callAI(k,system,user,temp=0.7,role="ideas",search=false,max=1500)
   const c=chain(k,role);
   if(!c.length)throw Error("Add an API key (and a model name) in Settings.");
   spend();
-  let last;
+  const errs=[];
   for(const ai of c){
     try{return await callOne(ai,system,user,temp,search,max)}
-    catch(e){last=AI[ai.p][0]+": "+e.message}
+    catch(e){errs.push(AI[ai.p][0]+"("+ai.model+"): "+e.message)}
   }
-  throw Error("All AIs failed. "+last);
+  throw Error("All AIs failed. "+errs.join(" | "));
 }
 
 /* ---------- built-in default skills (always active core + triggered) ---------- */
@@ -344,7 +368,7 @@ function supabaseBox(){
 function backupBox(){
   const wrap=el("div","","tools"),status=el("p","","muted");
   const exp=el("button","Export JSON","",()=>{
-    const blob=new Blob([JSON.stringify({v:3,rooms:S,skills:SK},null,2)],{type:"application/json"});
+    const blob=new Blob([JSON.stringify({v:4,rooms:S,skills:SK},null,2)],{type:"application/json"});
     const url=URL.createObjectURL(blob);
     const a=document.createElement("a");a.href=url;a.download="navior-backup.json";a.click();
     URL.revokeObjectURL(url);status.textContent="Downloaded navior-backup.json";
@@ -383,7 +407,7 @@ function limitsBox(){
 function skillsBox(){
   const w=el("div","","card"),top=el("div","","tools");top.style.marginTop="0";
   top.append(el("b","Skills (Built-in + Custom)"),el("span",SK.length+" active","badge"));
-  w.append(top,el("p","Core mandates (honesty, hard-working, deep-understanding, pattern-recognition) and calculators/sorters/researchers are built in and always load when relevant.","muted"));
+  w.append(top,el("p","Core mandates (honesty, hard-working, deep-understanding, pattern-recognition) and calculator/research/sorting skills are built in and always load when relevant.","muted"));
   SK.forEach(s=>{
     const isCore=s.core||CORE_MANDATE_SKILLS.includes(s.name);
     const d=el("details");d.append(el("summary",s.name+(isCore?" · core":"")));
@@ -447,19 +471,45 @@ let tab="Tasks",showGoals=false,showAbout=false;
 
 function settings(){
   app.replaceChildren(el("button","← Back","",()=>history.back()),el("h2","Settings"),el("p","Keys stay on this phone.","muted"));
+
+  // Explicit fallback provider & model picker
+  const fb=el("div","","card");
+  fb.append(el("b","Fallback Provider & Model"),el("p","Used automatically if the primary AI fails or rate-limits.","muted"));
+  const fbProv=el("select");
+  fbProv.append(Object.assign(el("option","Auto (try all saved keys)"),{value:""}));
+  Object.keys(AI).forEach(p=>{const o=el("option",AI[p][0]);o.value=p;fbProv.append(o)});
+  fbProv.value=get("navior-fallback-prov")||"";
+  const fbModel=el("input");
+  fbModel.placeholder="Fallback model (e.g. qwen-3.8-27b, gpt-oss-120b, inkling-2-small)";
+  fbModel.value=get("navior-fallback-model")||"";
+  fbProv.onchange=()=>{
+    if(fbProv.value&&AI[fbProv.value]&&!fbModel.value)fbModel.value=AI[fbProv.value][1];
+  };
+  fb.append(fbProv,fbModel,el("button","Save fallback","gold",()=>{
+    set("navior-fallback-prov",fbProv.value);
+    set("navior-fallback-model",fbModel.value.trim());
+    settings();
+  }));
+  app.append(fb);
+
   Object.keys(AI).forEach(p=>{
     const d=el("details"),key=el("input"),m=el("input");
     key.type="password";key.placeholder=AI[p][0]+" API key";key.value=get("navior-key-"+p);
     m.placeholder="Model name";m.value=get("navior-model-"+p)||AI[p][1];
-    d.append(
-      el("summary",AI[p][0]+(key.value?" ✓":"")),key,m,
-      el("button","Save","gold",()=>{
-        set("navior-key-"+p,key.value.trim());set("navior-model-"+p,m.value.trim());
-        if(p==="groq")set("navior-key","");
-        ["illuminum",...Object.keys(L)].forEach(k=>set(`navior-ai-key-${k}`,""));
-        settings();
-      })
-    );
+    d.append(el("summary",AI[p][0]+(key.value?" ✓":"")),key,m);
+
+    if(MODEL_PRESETS[p]){
+      const presets=el("div","","tools");
+      MODEL_PRESETS[p].forEach(mid=>presets.append(el("button",mid,m.value===mid?"gold":"",()=>{m.value=mid})));
+      d.append(presets);
+    }
+
+    d.append(el("button","Save","gold",()=>{
+      set("navior-key-"+p,key.value.trim());set("navior-model-"+p,m.value.trim());
+      if(p==="groq")set("navior-key","");
+      ["illuminum",...Object.keys(L)].forEach(k=>set(`navior-ai-key-${k}`,""));
+      settings();
+    }));
     app.append(d);
   });
   app.append(limitsBox(),skillsBox(),supabaseBox(),backupBox());
@@ -721,14 +771,14 @@ Other lights' goals: ${Object.keys(L).filter(x=>x!==k&&S[x].goal).map(x=>L[x][0]
   Object.keys(ROLES).forEach(role=>{
     const sel=el("select");
     Object.keys(AI).forEach(p=>{
-      const o=el("option",AI[p][0]+(get("navior-key-"+p)?"":" (no key)")+(role==="research"&&(p==="grok"||p==="openrouter")?" (no web search)":""));
+      const o=el("option",AI[p][0]+(get("navior-key-"+p)?"":" (no key)")+(role==="research"&&(p==="grok"||p==="openrouter"||p==="cerebras")?" (no web search)":""));
       o.value=p;sel.append(o);
     });
     sel.value=provOf(k,role);
     sel.onchange=()=>set(`navior-role-${k}-${role}`,sel.value);
     pick.append(el("span",ROLES[role],"muted"),sel);
   });
-  pick.append(el("p","If the chosen AI is rate-limited or fails, NaviOr automatically tries your other saved keys.","muted"));
+  pick.append(el("p","If the chosen AI is rate-limited or fails, NaviOr tries your configured Fallback first, then your other saved keys.","muted"));
   app.append(pick);
 }
 
