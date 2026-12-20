@@ -46,10 +46,14 @@ const L={
 };
 const BODY=Object.values(L).map(x=>`- ${x[0]} (${x[1].split(" · ")[0]}): ${x[2]}`).join("\n");
 
-/* ---------- compact prompts (shorter prompts = fewer tokens = fewer credits) ---------- */
+/* ---------- built-in mandates & compact prompts ---------- */
 const CORE=`NaviOr ("Navi"=prophet, "Or"=light) is one creative ecosystem of seven lights working as one body, founded by Martinda in Zambia. You are one part of it; each light has its own job and may ask another for help.
 REALITY: one student with a phone and a PC, near-zero budget, free tiers only. Based in Kitwe, Copperbelt, Zambia (UTC+2, ZMW). Most lights do not exist yet: take the first real step. Think of mobile-data limits and local channels (WhatsApp, Facebook Groups, YouTube, GitHub Pages, Netlify, Supabase). Never assume foreign payment gateways, paid SaaS, staff or big budgets.
-HARD RULES: never invent emails, handles, phone numbers, URLs, domains, tools, stats, money or contacts. If one is needed and not given, write [YOUR REAL EMAIL] or [YOUR REAL LINK]. Stay in this room's lane. Never repeat or reword Done, Open or Rejected items.`;
+BUILT-IN MANDATES (always enforced):
+1. Honesty: never invent emails, handles, phone numbers, URLs, domains, tools, stats, prices, or contacts. State gaps plainly.
+2. Hard work: favor concrete, checkable deliverables over vague talk.
+3. Mistakes memory: study rejected items and reason codes so you do not repeat failures.
+4. Lane discipline: stay in the room's mandate and never repeat Done, Open, or Rejected items.`;
 
 const TASK_RULES=n=>`Return ONLY a JSON array of ${n} string${n>1?"s":""}. No markdown, no numbering.
 Each string is one of:
@@ -57,21 +61,28 @@ Each string is one of:
 (b) a BUILD item starting with "[build] " that a coding worker can deliver as files (web page, small app or script): name the exact deliverable, its main features and a checkable finish line, under 45 words.
 When the goal can be advanced by something made in code, include at least one [build] item.
 BANNED as a verb: brainstorm, explore, consider, plan, research options, create a strategy, leverage, optimize.
-Anchor on the GAP between "Now" and "Goal", using the RESEARCH BRIEF.`;
+Anchor on the GAP between "Now" and "Goal", using the RESEARCH BRIEF and MISTAKE LESSONS.`;
 
 const TECH_CONTEXT=`EXECUTION STACK: Android phone with Termux (Python 3 + requests) and a PC with VS Code. Static web apps on GitHub Pages / Netlify + Supabase REST (tables: navior_rooms, navior_tasks, navior_skills) + Groq API + Buffer API. Zero paid cloud servers. Clean Python 3 + requests + stdlib.`;
+
+const REJECT_REASONS=["off_voice","wrong_fact","generic_fluff","wrong_division","bad_formatting","mandate_fail"];
 
 /* ---------- state ---------- */
 let S={illuminum:{awake:true}};
 try{S=JSON.parse(localStorage.getItem("navior"))||S}catch(e){}
-const room=k=>S[k]=Object.assign({awake:false,goal:"",pulse:"",research:"",researchAt:0,auto:false,tasks:[],ideas:[],rejected:[]},S[k]);
+const room=k=>{
+  const r=S[k]=Object.assign({awake:false,goal:"",pulse:"",research:"",researchAt:0,auto:false,tasks:[],ideas:[],rejected:[],mistakes:[]},S[k]);
+  if(!Array.isArray(r.mistakes))r.mistakes=[];
+  if(!Array.isArray(r.rejected))r.rejected=[];
+  return r;
+};
 Object.keys(L).forEach(room);
 
 const app=document.getElementById("app");
 const get=n=>{try{return localStorage.getItem(n)||""}catch(e){return""}};
 const set=(n,v)=>{try{v?localStorage.setItem(n,v):localStorage.removeItem(n)}catch(e){}};
 const uid=()=>crypto.randomUUID?crypto.randomUUID():"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c=="x"?r:(r&3|8)).toString(16)});
-let currentRoom=null,syncNote="Local mode",note="",lastSig="";
+let currentRoom=null,syncNote="Local mode",skillNote="",note="",lastSig="";
 
 function saveLocal(){try{localStorage.setItem("navior",JSON.stringify(S))}catch(e){}}
 function el(t,text,cls,fn){const e=document.createElement(t);if(text!==undefined&&text!==null)e.textContent=text;if(cls)e.className=cls;if(fn)e.onclick=fn;return e}
@@ -99,7 +110,6 @@ function spend(){
 
 const provOf=(k,role)=>get(`navior-role-${k}-${role}`)||"groq";
 const mkAI=p=>{const key=get("navior-key-"+p);return key&&AI[p]?{p,key,model:get("navior-model-"+p)||AI[p][1],url:AI[p][2]}:null};
-/* the room's chosen provider first, then every other provider that has a key and a model */
 const chain=(k,role)=>{const first=provOf(k,role);return [first,...Object.keys(AI).filter(x=>x!==first)].map(mkAI).filter(a=>a&&a.model)};
 
 async function post(url,headers,body){
@@ -136,8 +146,23 @@ async function callAI(k,system,user,temp=0.7,role="ideas",search=false,max=1500)
   throw Error("All AIs failed. "+last);
 }
 
-/* ---------- skills ---------- */
+/* ---------- built-in default skills (always active core + triggered) ---------- */
+const CORE_MANDATE_SKILLS=["honesty","hard-working","deep-understanding","pattern-recognition"];
 const DEFAULT_SKILLS=[
+{name:"honesty",description:"Never fabricate facts, links, numbers, or certainty",triggers:"fact, claim, source, verify, truth, price, quote, audit",rooms:"",core:true,
+ body:"- State verified facts and real numbers only; never invent URLs, emails, handles, or metrics.\n- Explicitly mark unknowns and unconfirmed assumptions.\n- Flag risks, limits, and contradictions directly without fluff."},
+{name:"hard-working",description:"Bias toward shipped, checkable execution",triggers:"work, ship, execute, finish, sprint, grind, deliver",rooms:"",core:true,
+ body:"- Turn intent into concrete steps with an exact output and checkable finish line.\n- Cut filler; keep momentum across retries and edge cases.\n- Prefer small, working increments over sprawling plans."},
+{name:"deep-understanding",description:"Diagnose root causes, constraints, and second-order effects",triggers:"why, root, architecture, explain, understand, trade-off, system",rooms:"",core:true,
+ body:"- Separate symptoms from underlying constraints (data, auth, schema, LTE, budget).\n- Check how a change affects downstream tables, workers, and user flows.\n- Name the single highest-leverage fix first."},
+{name:"pattern-recognition",description:"Spot recurring errors, signals, and anomalies early",triggers:"pattern, repeat, mistake, anomaly, trend, signal, reject",rooms:"",core:true,
+ body:"- Cluster repeated rejections and errors by root tag before rewriting.\n- Notice mismatches between UI claims and backend state (e.g., Connected vs 404).\n- Promote recurring fixes into hard rules."},
+{name:"calculator",description:"Exact arithmetic, unit checks, margins, and reconciliation",triggers:"calc, calculate, math, cost, price, zmw, margin, profit, total, sum, balance, tax",rooms:"",
+ body:"- Show exact inputs, units (ZMW, %, counts), and intermediate steps.\n- Reconcile totals against source entries; never guess rounding.\n- Flag missing fees, FX, or ad-spend exclusions."},
+{name:"web-researcher",description:"Grounded retrieval with source names and gap disclosure",triggers:"search, web, research, source, current, news, market, lookup",rooms:"",
+ body:"- Prioritize primary/official and local context first.\n- Attach real source names/links when retrieved; never fabricate citations.\n- End with the 1-3 facts that change the next action."},
+{name:"information-sorting",description:"Deduplicate, rank, tag, and structure messy inputs",triggers:"sort, rank, classify, clean, deduplicate, triage, queue, organize, schema",rooms:"",
+ body:"- Group items by priority, owner/division, and readiness.\n- Strip duplicates and separate facts from opinions or open questions.\n- Keep schemas minimal and backwards-compatible."},
 {name:"coding",description:"Write small, correct, runnable code",triggers:"code, script, python, javascript, function, bot, build, app, termux, api",rooms:"illuminum",
  body:"- Prefer the simplest thing that works: one file, standard library, no paid services.\n- State assumptions in comments. Never invent API endpoints, keys or URLs.\n- Handle errors at the edges (network, empty input) with clear messages.\n- Keep it phone-friendly: small output, low memory, works offline where possible.\n- End with a 2-line how-to-run comment."},
 {name:"debugging",description:"Find the root cause and make the smallest fix",triggers:"fix, debug, error, bug, crash, broken, traceback",rooms:"illuminum",
@@ -149,22 +174,36 @@ const DEFAULT_SKILLS=[
 {name:"social-post",description:"Write short social posts that sound human",triggers:"post, caption, facebook, whatsapp, youtube, social, announce, marketing",rooms:"zalim,records",
  body:"- Hook in the first line; one idea per post; short sentences.\n- Give 3 variants of different tone.\n- Call to action uses [YOUR REAL LINK]; never invent handles or hashtags that look like accounts.\n- Match the room: Zalim = story/visual, Light Records = music/artist."}
 ];
+
 let SK;try{SK=JSON.parse(get("navior-skills"))}catch(e){}
 if(!Array.isArray(SK)||!SK.length)SK=DEFAULT_SKILLS.map(x=>Object.assign({},x));
+else{
+  DEFAULT_SKILLS.forEach(def=>{
+    const idx=SK.findIndex(x=>x.name===def.name);
+    if(idx===-1)SK.unshift(Object.assign({},def));
+    else if(CORE_MANDATE_SKILLS.includes(def.name))SK[idx]=Object.assign({},def,SK[idx],{core:true});
+  });
+}
 const saveSkills=()=>set("navior-skills",JSON.stringify(SK));
 const skillRow=s=>({name:s.name,description:s.description||"",triggers:s.triggers||"",rooms:s.rooms||"",body:s.body||"",updated_at:new Date().toISOString()});
 const words=s=>String(s).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-/* a skill loads only when one of its trigger words appears in the text, so prompts stay short */
-function pickSkills(text,k,max=2){
+
+function pickSkills(text,k,max=3){
   const lower=String(text).toLowerCase(),w=new Set(words(text));
-  return SK.map(s=>{
+  const core=SK.filter(s=>s.core||CORE_MANDATE_SKILLS.includes(s.name)).slice(0,2);
+  const matched=SK.filter(s=>!(s.core||CORE_MANDATE_SKILLS.includes(s.name))).map(s=>{
     let sc=0;
     (s.triggers||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean).forEach(t=>{if(w.has(t)||(t.includes(" ")&&lower.includes(t)))sc+=2});
     if(sc&&(s.rooms||"").split(",").map(x=>x.trim()).includes(k))sc+=1;
     return [sc,s];
   }).filter(x=>x[0]>=2).sort((a,b)=>b[0]-a[0]).slice(0,max).map(x=>x[1]);
+  const seen=new Set();
+  return [...core,...matched].filter(s=>seen.has(s.name)?false:(seen.add(s.name),true));
 }
-const skillBlock=(text,k,max=2)=>{const p=pickSkills(text,k,max);return p.length?"\n\nSKILLS (follow these):\n"+p.map(s=>`## ${s.name}\n${(s.body||"").slice(0,1500)}`).join("\n\n"):""};
+const skillBlock=(text,k,max=3)=>{
+  const p=pickSkills(text,k,max);
+  return p.length?"\n\nACTIVE SKILLS (built-in mandates + matches):\n"+p.map(s=>`## ${s.name}\n${(s.body||"").slice(0,1200)}`).join("\n\n"):"";
+};
 
 /* ---------- Supabase ---------- */
 function sbCfg(){
@@ -182,23 +221,26 @@ async function sbFetch(path,opts={}){
 }
 async function pushSkills(list=SK){
   if(!sbCfg()||!list.length)return;
-  try{await sbFetch("navior_skills",{method:"POST",headers:{Prefer:"resolution=merge-duplicates"},body:JSON.stringify(list.map(skillRow))})}
-  catch(e){syncNote="Skills sync: "+e.message+" (run supabase.sql?)"}
+  try{await sbFetch("navior_skills",{method:"POST",headers:{Prefer:"resolution=merge-duplicates"},body:JSON.stringify(list.map(skillRow))});skillNote=""}
+  catch(e){skillNote="Skills sync: "+e.message+" (run navior_skills SQL?)"}
 }
 async function pullSkills(){
   if(!sbCfg())return;
   try{
     const rows=await sbFetch("navior_skills?select=*");
     (rows||[]).forEach(r=>{
-      const s={name:r.name,description:r.description||"",triggers:r.triggers||"",rooms:r.rooms||"",body:r.body||""},i=SK.findIndex(x=>x.name===r.name);
-      if(i>=0)SK[i]=s;else SK.push(s);
+      const isCore=CORE_MANDATE_SKILLS.includes(r.name);
+      const s={name:r.name,description:r.description||"",triggers:r.triggers||"",rooms:r.rooms||"",body:r.body||"",core:isCore};
+      const i=SK.findIndex(x=>x.name===r.name);
+      if(i>=0)SK[i]=isCore?Object.assign({},s,SK[i],{core:true}):s;
+      else SK.push(s);
     });
-    saveSkills();
-  }catch(e){syncNote="Skills sync: "+e.message+" (run supabase.sql?)"}
+    saveSkills();skillNote="";
+  }catch(e){skillNote="Skills sync: "+e.message+" (run navior_skills SQL?)"}
 }
 async function deleteSkillDB(name){
-  if(!sbCfg())return;
-  try{await sbFetch("navior_skills?name=eq."+encodeURIComponent(name),{method:"DELETE"})}catch(e){syncNote="Skills delete: "+e.message}
+  if(!sbCfg()||CORE_MANDATE_SKILLS.includes(name))return;
+  try{await sbFetch("navior_skills?name=eq."+encodeURIComponent(name),{method:"DELETE"})}catch(e){skillNote="Skills delete: "+e.message}
 }
 
 const gone=()=>JSON.parse(get("navior-deleted")||"[]");
@@ -277,12 +319,13 @@ function supabaseBox(){
   const wrap=el("div","","card"),cfg=sbCfg();
   const top=el("div","","tools");top.style.marginTop="0";
   top.append(el("b","Supabase Queue"),el("span",cfg?"Connected":"Not connected",cfg?"badge live":"badge"));
-  wrap.append(top,el("p",syncNote,"muted"));
+  const statusText=skillNote?`${syncNote} | ${skillNote}`:syncNote;
+  wrap.append(top,el("p",statusText,"muted"));
   if(cfg){
     const row=el("div","","tools");
     row.append(
       el("button","Refresh Queue","gold",()=>pullFromSupabase(false)),
-      el("button","Disconnect","",()=>{set("navior-sb-url","");set("navior-sb-key","");syncNote="Disconnected";redraw()})
+      el("button","Disconnect","",()=>{set("navior-sb-url","");set("navior-sb-key","");syncNote="Disconnected";skillNote="";redraw()})
     );
     wrap.append(row);return wrap;
   }
@@ -301,7 +344,7 @@ function supabaseBox(){
 function backupBox(){
   const wrap=el("div","","tools"),status=el("p","","muted");
   const exp=el("button","Export JSON","",()=>{
-    const blob=new Blob([JSON.stringify({v:2,rooms:S,skills:SK},null,2)],{type:"application/json"});
+    const blob=new Blob([JSON.stringify({v:3,rooms:S,skills:SK},null,2)],{type:"application/json"});
     const url=URL.createObjectURL(blob);
     const a=document.createElement("a");a.href=url;a.download="navior-backup.json";a.click();
     URL.revokeObjectURL(url);status.textContent="Downloaded navior-backup.json";
@@ -331,7 +374,7 @@ function limitsBox(){
   const capI=el("input");capI.type="number";capI.min="1";capI.value=cap();
   const autoI=el("input");autoI.type="number";autoI.min="0";autoI.value=get("navior-auto-cap")===""?3:+get("navior-auto-cap");
   const cb=document.createElement("input");cb.type="checkbox";cb.checked=get("navior-ai-critic")==="1";
-  const lab=el("label","","chk");lab.append(cb,document.createTextNode("Also use an AI critic to filter tasks (costs 1 extra call; the free local filter always runs)"));
+  const lab=el("label","","chk");lab.append(cb,document.createTextNode("Also use an AI critic to filter & polish tasks (free local filter + mandates always run)"));
   w.append(el("span","Daily AI call cap","muted"),capI,el("span","Auto-suggested next tasks per day","muted"),autoI,lab,
     el("button","Save limits","gold",()=>{set("navior-cap",String(Math.max(1,+capI.value||150)));set("navior-auto-cap",String(Math.max(0,+autoI.value||0)));set("navior-ai-critic",cb.checked?"1":"");settings()}));
   return w;
@@ -339,17 +382,20 @@ function limitsBox(){
 
 function skillsBox(){
   const w=el("div","","card"),top=el("div","","tools");top.style.marginTop="0";
-  top.append(el("b","Skills"),el("span",SK.length+" saved","badge"));
-  w.append(top,el("p","A skill is a short instruction sheet. NaviOr and the Termux worker load only the ones whose keywords match the task, which keeps prompts short and cheap.","muted"));
+  top.append(el("b","Skills (Built-in + Custom)"),el("span",SK.length+" active","badge"));
+  w.append(top,el("p","Core mandates (honesty, hard-working, deep-understanding, pattern-recognition) and calculators/sorters/researchers are built in and always load when relevant.","muted"));
   SK.forEach(s=>{
-    const d=el("details");d.append(el("summary",s.name));
+    const isCore=s.core||CORE_MANDATE_SKILLS.includes(s.name);
+    const d=el("details");d.append(el("summary",s.name+(isCore?" · core":"")));
     const desc=el("input");desc.placeholder="What it is for";desc.value=s.description||"";
     const tr=el("input");tr.placeholder="Trigger keywords, comma separated";tr.value=s.triggers||"";
     const rm=el("input");rm.placeholder="Rooms (optional): illuminum,zalim";rm.value=s.rooms||"";
     const body=el("textarea");body.rows=6;body.value=s.body||"";
     d.append(desc,tr,rm,body,
-      el("button","Save","gold",async()=>{Object.assign(s,{description:desc.value.trim(),triggers:tr.value.trim(),rooms:rm.value.trim(),body:body.value});saveSkills();await pushSkills([s]);settings()}),
-      el("button","Delete","",async()=>{SK=SK.filter(x=>x!==s);saveSkills();await deleteSkillDB(s.name);settings()}));
+      el("button","Save","gold",async()=>{Object.assign(s,{description:desc.value.trim(),triggers:tr.value.trim(),rooms:rm.value.trim(),body:body.value});saveSkills();await pushSkills([s]);settings()}));
+    if(!isCore){
+      d.append(el("button","Delete","",async()=>{SK=SK.filter(x=>x!==s);saveSkills();await deleteSkillDB(s.name);settings()}));
+    }
     w.append(d);
   });
   const d=el("details");d.append(el("summary","+ Add a skill"));
@@ -419,7 +465,6 @@ function settings(){
   app.append(limitsBox(),skillsBox(),supabaseBox(),backupBox());
 }
 
-/* result text with safe, clickable http(s) links */
 function resultBox(text){
   const d=el("div","","reply");
   String(text).split(/(https?:\/\/[^\s<>"')]+)/g).forEach((part,i)=>{
@@ -446,6 +491,7 @@ function open(k){
     return b;
   };
 
+  const mistakeSummary=()=>s.mistakes.slice(-6).map(m=>`[${m.reason}] ${m.text}${m.fix?" -> "+m.fix:""}`).join(" | ")||s.rejected.slice(-6).join(" | ")||"none";
   const facts=()=>`Division: ${L[k][0]} (${L[k][2]})
 Goal: ${s.goal||"none"}
 Now: ${s.pulse||"none"}
@@ -453,7 +499,7 @@ Research: ${(s.research||"none").slice(0,1200)}
 Ideas: ${s.ideas.slice(-4).join(" | ").slice(0,600)||"none"}
 Done: ${s.tasks.filter(t=>t.state==="done").slice(-6).map(t=>t.text).join("; ")||"none"}
 Open: ${s.tasks.filter(t=>t.state!=="done").map(t=>t.text).join("; ")||"none"}
-Rejected, do not repeat: ${s.rejected.join(" | ")||"none"}
+Mistake lessons (do not repeat): ${mistakeSummary()}
 Other lights' goals: ${Object.keys(L).filter(x=>x!==k&&S[x].goal).map(x=>L[x][0]+": "+S[x].goal.slice(0,100)).join("; ")||"none set"}`;
 
   const parseList=(c,n=3)=>{
@@ -464,29 +510,42 @@ Other lights' goals: ${Object.keys(L).filter(x=>x!==k&&S[x].goal).map(x=>L[x][0]
     return parsed.map(x=>String(x).trim()).filter(Boolean).slice(0,n);
   };
 
-  /* free local filter: banned verbs, made-up contacts, too long, repeats of Done/Open/Rejected */
   const norm=x=>x.toLowerCase().replace(/^\[build\]\s*/,"").replace(/[^a-z0-9 ]/g,"").split(/\s+/).filter(Boolean);
   const sim=(a,b)=>{const A=new Set(norm(a)),B=new Set(norm(b));if(!A.size||!B.size)return 0;let i=0;A.forEach(x=>{if(B.has(x))i++});return i/(A.size+B.size-i)};
   const BANNED=/^(\[build\]\s*)?(brainstorm|explore|consider|plan\b|research options|create a strategy|leverage|optimize)/i;
   const localFilter=items=>{
-    const seen=[...s.tasks.map(t=>t.text),...s.rejected],out=[];
+    const seen=[...s.tasks.map(t=>t.text),...s.rejected,...s.mistakes.map(m=>m.text)],out=[];
     for(const raw of items){
       const x=raw.replace(/\s+/g," ").trim(),b=isBuild(x),w=x.split(" ").length;
       if(x.length<8||w>(b?60:35)||BANNED.test(x)||!verifyNoFakeData(x))continue;
       if([...seen,...out].some(y=>sim(x,y)>=0.6))continue;
       out.push(b?"[build] "+x.replace(/^\[build\]\s*/i,""):x);
     }
-    if(!out.length)throw Error("Every candidate was filtered out (repeats, vague or made-up details). Tighten the Goal or Pulse and retry.");
     return out;
   };
 
-  /* optional AI critic (off by default; costs a call) */
-  const critic=async(items,researchText)=>{
-    const sys=CORE+`\n\nYOU ARE A STRICT CRITIC. Reject items that drift into another light's domain, repeat Done/Open/Rejected, use vague verbs, need money or missing staff, or invent URLs, emails, handles or stats not in the Research Brief. Keep the "[build] " prefix on build items. Rewrite survivors sharper. Return ONLY a JSON array of surviving strings, or [].`;
-    const c=await callAI(k,sys,facts()+"\n\nRESEARCH BRIEF:\n"+(researchText||"none")+"\n\nCANDIDATES:\n"+JSON.stringify(items),0.1,"tasks");
-    const a=parseList(c,6).filter(verifyNoFakeData);
-    if(!a.length)throw Error("The AI critic rejected all tasks. Tighten your Goal or Pulse and retry.");
-    return a;
+  const polishTask=async(draft,reason,researchText)=>{
+    const sys=CORE+skillBlock(draft+" fix polish",k,2)+"\n\nRewrite this single task so it passes NaviOr mandates and fixes the failure. Return ONLY one plain string (no JSON, no quotes).";
+    const out=await callAI(k,sys,facts()+"\n\nRESEARCH:\n"+(researchText||"none")+"\n\nFAILED DRAFT: "+draft+"\nFAILURE REASON: "+reason,0.3,"tasks",false,300);
+    return out.replace(/^["']|["']$/g,"").trim();
+  };
+
+  const criticAndPolish=async(items,researchText)=>{
+    let pool=items.slice();
+    for(let attempt=0;attempt<2;attempt++){
+      const sys=CORE+`\n\nYOU ARE THE MANDATE CRITIC. Reject items that drift divisions, repeat Done/Open/Mistakes, use banned verbs, need money/staff, or invent links/stats. Keep "[build] " prefix on build items. Return ONLY a JSON array of surviving strings.`;
+      const c=await callAI(k,sys,facts()+"\n\nRESEARCH BRIEF:\n"+(researchText||"none")+"\n\nCANDIDATES:\n"+JSON.stringify(pool),0.1,"tasks");
+      const survivors=localFilter(parseList(c,6));
+      if(survivors.length>=Math.min(2,items.length))return survivors;
+      const missing=items.filter(x=>!survivors.some(y=>sim(x,y)>=0.6)).slice(0,2);
+      const rewritten=[];
+      for(const m of missing){
+        try{rewritten.push(await polishTask(m,"mandate_fail",researchText))}catch(_){}
+      }
+      pool=localFilter([...survivors,...rewritten]);
+    }
+    if(!pool.length)throw Error("Mandate filter rejected all candidates after polish retries. Tighten Goal or Pulse.");
+    return pool;
   };
 
   async function queueForWorker(t){
@@ -496,7 +555,6 @@ Other lights' goals: ${Object.keys(L).filter(x=>x!==k&&S[x].goal).map(x=>L[x][0]
     await upsertTask(k,t);
   }
 
-  /* after you approve a task: log it into Now and suggest ONE next task (capped per day) */
   async function autoNext(t){
     if(!s.auto)return;
     const used=+get("navior-auto-"+today())||0,max=get("navior-auto-cap")===""?3:+get("navior-auto-cap");
@@ -505,7 +563,8 @@ Other lights' goals: ${Object.keys(L).filter(x=>x!==k&&S[x].goal).map(x=>L[x][0]
     s.pulse=((s.pulse?s.pulse+"\n":"")+"Done: "+t.text.replace(/^\[build\]\s*/i,"")+(t.result?" -> "+t.result.slice(0,200):"")).slice(-900);
     await syncRoom(k);
     const raw=await callAI(k,CORE+"\n\n"+TASK_RULES(1)+skillBlock(s.goal+" "+t.text,k,1),facts()+"\n\nRESEARCH BRIEF:\n"+(s.research||"none")+"\n\nGive the single best NEXT task.",0.45,"tasks");
-    const a=localFilter(parseList(raw,1));
+    let a=localFilter(parseList(raw,1));
+    if(!a.length)a=[await polishTask(raw.slice(0,140),"mandate_fail",s.research)];
     const nt={id:uid(),text:a[0],state:"suggest",result:""};
     s.tasks.push(nt);await upsertTask(k,nt);
   }
@@ -520,7 +579,7 @@ Other lights' goals: ${Object.keys(L).filter(x=>x!==k&&S[x].goal).map(x=>L[x][0]
     const lab=el("label","","chk");lab.append(cb,document.createTextNode("Auto-suggest the next task after I approve one (daily limit in Settings)"));
     box.append(
       field("Set the goal",async v=>{s.goal=v;redo();await syncRoom(k)},"Set"),
-      run("Auto-set goal","","Setting…",async()=>{s.goal=await callAI(k,CORE+"\nWrite ONE sprint goal in one sentence. Return only the goal.",facts(),0.6,"tasks");await syncRoom(k)}),
+      run("Auto-set goal","","Setting…",async()=>{s.goal=await callAI(k,CORE+skillBlock(s.pulse||"goal",k,1)+"\nWrite ONE sprint goal in one sentence. Return only the goal.",facts(),0.6,"tasks");await syncRoom(k)}),
       now,lab
     );
     app.append(box);
@@ -563,7 +622,13 @@ Other lights' goals: ${Object.keys(L).filter(x=>x!==k&&S[x].goal).map(x=>L[x][0]
       if(t.state==="done")to("Reopen (Termux)","todo");
       li.append(el("button",t.state==="suggest"?"Reject":"Delete","",async()=>{
         s.tasks=s.tasks.filter(x=>x!==t);
-        if(t.state==="suggest"){s.rejected=[t.text,...s.rejected].slice(0,12);await syncRoom(k)}
+        if(t.state==="suggest"){
+          const reason=prompt("Reason tag ("+REJECT_REASONS.join(", ")+"):", "generic_fluff")||"mandate_fail";
+          const fix=prompt("1-line fix note (optional):","")||"";
+          s.mistakes=[{text:t.text,reason:reason.trim(),fix:fix.trim(),at:Date.now()},...s.mistakes].slice(0,25);
+          s.rejected=[t.text,...s.rejected].slice(0,12);
+          await syncRoom(k);
+        }
         redo();await deleteTaskDB(t.id);
       }));
       const sel=el("select");
@@ -588,22 +653,25 @@ Other lights' goals: ${Object.keys(L).filter(x=>x!==k&&S[x].goal).map(x=>L[x][0]
           msg.textContent="1/2 Researching Kitwe context…";
           s.research=await callAI(
             k,
-            CORE+"\n\nYOUR JOB IS RESEARCH ONLY. Search for practical, current facts relevant to this room's Goal in Kitwe / Zambia. Return concise bullet points under 200 words with real source names/links if found. Explicitly state what you could NOT confirm."+skillBlock(s.goal+" zambia research",k,1),
+            CORE+skillBlock(s.goal+" web research zambia",k,2)+"\n\nYOUR JOB IS RESEARCH ONLY. Search for practical, current facts relevant to this room's Goal in Kitwe / Zambia. Return concise bullet points under 200 words with real source names/links if found. Explicitly state what you could NOT confirm.",
             `Division: ${L[k][0]} (${L[k][2]})\nGoal: ${s.goal}\nNow: ${s.pulse||"none"}\nLocation: Kitwe, Zambia`,
             0.2,"research",true
           );
           s.researchAt=Date.now();
           await syncRoom(k);
         }
-        msg.textContent="2/2 Deciding tasks…";
+        msg.textContent="2/2 Deciding & polishing tasks…";
         const raw=await callAI(
           k,
-          CORE+"\n\n"+TASK_RULES(3)+skillBlock(s.goal+" "+s.pulse+" build",k,1),
+          CORE+"\n\n"+TASK_RULES(3)+skillBlock(s.goal+" "+s.pulse+" build calculate sort",k,2),
           facts()+"\n\nRESEARCH BRIEF:\n"+s.research+"\n\nGenerate the next 3 tasks from the gap between Now and Goal.",
           0.45,"tasks"
         );
         let a=localFilter(parseList(raw,3));
-        if(get("navior-ai-critic")==="1"){msg.textContent="Critic check…";a=await critic(a,s.research)}
+        if(!a.length){
+          a=[await polishTask(raw.slice(0,160),"mandate_fail",s.research)];
+        }
+        if(get("navior-ai-critic")==="1"){msg.textContent="Critic & polish loop…";a=await criticAndPolish(a,s.research)}
         for(const x of a){const t={id:uid(),text:x,state:"suggest",result:""};s.tasks.push(t);await upsertTask(k,t)}
       })
     );
@@ -622,7 +690,7 @@ Other lights' goals: ${Object.keys(L).filter(x=>x!==k&&S[x].goal).map(x=>L[x][0]
       run("Research","","Searching…",async()=>{
         s.research=await callAI(
           k,
-          CORE+"\nYOUR JOB NOW IS RESEARCH ONLY. The goal is typed on a phone with typos: work out the most likely meaning, say it in one line, and never refuse for spelling. Search for practical facts focused on Zambia. Under 200 words, with source links. Say what you could not confirm.",
+          CORE+skillBlock(s.goal+" web research zambia",k,2)+"\nYOUR JOB NOW IS RESEARCH ONLY. Search for practical facts focused on Zambia. Under 200 words, with source links. Say what you could not confirm.",
           `Room: ${L[k][0]} (${L[k][2]})\nGoal: ${s.goal||L[k][2]}\nNow: ${s.pulse||"none"}`,
           0.3,"research",true
         );
@@ -630,7 +698,7 @@ Other lights' goals: ${Object.keys(L).filter(x=>x!==k&&S[x].goal).map(x=>L[x][0]
         tab="Memory";
       }),
       run("Generate ideas","gold","Thinking…",async()=>{
-        const raw=await callAI(k,CORE+"\nReturn ONLY a JSON array of 3 concise, grounded idea strings.",facts(),0.75,"ideas");
+        const raw=await callAI(k,CORE+skillBlock(s.goal+" pattern sort",k,2)+"\nReturn ONLY a JSON array of 3 concise, grounded idea strings.",facts(),0.75,"ideas");
         const seen=[...s.ideas];
         parseList(raw).filter(verifyNoFakeData).forEach(x=>{if(!seen.some(y=>sim(x,y)>=0.6)){s.ideas.push(x);seen.push(x)}});
         await syncRoom(k);
@@ -638,8 +706,8 @@ Other lights' goals: ${Object.keys(L).filter(x=>x!==k&&S[x].goal).map(x=>L[x][0]
     );
   }else{
     u.append(el("li","Research: "+(s.research||"none yet"),"reply"));
-    s.rejected.forEach(r=>u.append(el("li","Rejected: "+r,"muted")));
-    app.append(el("button","Clear rejections","",async()=>{s.rejected=[];redo();await syncRoom(k)}));
+    s.mistakes.forEach(m=>u.append(el("li",`[${m.reason}] ${m.text}${m.fix?" — Fix: "+m.fix:""}`,"muted")));
+    app.append(el("button","Clear mistakes","",async()=>{s.mistakes=[];s.rejected=[];redo();await syncRoom(k)}));
   }
 
   app.append(msg);
@@ -684,7 +752,7 @@ function chiefOfStaff(s,redo){
     try{
       lastSpec=await callAI(
         "illuminum",
-        CORE+"\n"+TECH_CONTEXT+skillBlock(chosen.text+" code build",targetSel.value,2)+"\n\nYou are the Chief of Staff inside Illuminum. Turn the approved task into a crisp execution package:\n1) 3-4 concrete build/launch steps\n2) Exact code, script, or template needed to ship it on phone/Termux/PC. Zero fluff, zero paid cloud servers.",
+        CORE+"\n"+TECH_CONTEXT+skillBlock(chosen.text+" code build calc",targetSel.value,2)+"\n\nYou are the Chief of Staff inside Illuminum. Turn the approved task into a crisp execution package:\n1) 3-4 concrete build/launch steps\n2) Exact code, script, or template needed to ship it on phone/Termux/PC. Zero fluff, zero paid cloud servers.",
         `Task: ${chosen.text}\nTarget Division: ${L[targetSel.value][0]} (${L[targetSel.value][2]})\nLive Reality: ${S[targetSel.value].pulse||"none"}`,
         0.4,"code",false,3000
       );
@@ -733,7 +801,7 @@ function assistant(){
     try{
       const reply=await callAI(
         "illuminum",
-        CORE+"\n\nTHE BODY:\n"+BODY+skillBlock(q,"illuminum",1)+"\n\nYou are NaviOr Assistant, strategic advisor to Matinda in Kitwe, Zambia. Give sharp, honest, high-leverage advice. No walls of text.",
+        CORE+"\n\nTHE BODY:\n"+BODY+skillBlock(q,"illuminum",2)+"\n\nYou are NaviOr Assistant, strategic advisor to Matinda in Kitwe, Zambia. Give sharp, honest, high-leverage advice. No walls of text.",
         `Current NaviOr Body State:\n${summary}\n\nQuestion: ${q}`,
         0.6,"tasks"
       );
