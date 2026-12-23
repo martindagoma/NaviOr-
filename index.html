@@ -69,6 +69,7 @@ details summary{cursor:pointer;color:#f4f4f5;font-weight:600;letter-spacing:.04e
 .small-btn{width:auto;padding:4px 8px;font-size:.76rem}
 .logos-bar{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
 .logos-bar button{flex:1;min-width:120px}
+.code-box{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.8rem}
 </style></head><body><main id="app"></main>
 <script>
 const L={
@@ -83,7 +84,7 @@ const L={
 const CORE=`NaviOr ecosystem (Kitwe, Zambia, zero budget, free tiers). Honesty: never invent facts, links, handles, stats, or prices. Deliver concrete, checkable work.`;
 const TECH_CONTEXT=`Stack: Termux Python 3 + requests, static HTML/JS, Supabase REST (navior_rooms, navior_tasks, navior_skills), Cerebras/Groq/Gemini/Claude/OpenRouter.`;
 const REJECT_REASONS=["off_voice","wrong_fact","generic_fluff","wrong_division","bad_formatting","mandate_fail"];
-const STATIONS=["plan","equip","build","inspect","repair","basal"];
+const STATIONS=["ignis","plan","equip","build","inspect","repair","basal"];
 const PIPELINE_STEPS=["plan","equip","build","inspect","repair","ship"];
 const TOOL_KINDS=[
   ["http_get","HTTP GET (real fetch)"],
@@ -111,10 +112,30 @@ const app=document.getElementById("app");
 const get=n=>{try{return localStorage.getItem(n)||""}catch(e){return""}};
 const set=(n,v)=>{try{v?localStorage.setItem(n,v):localStorage.removeItem(n)}catch(e){}};
 const uid=()=>crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2,12);
-let currentRoom=null,brainView=null,syncNote="Local",skillNote="",lastSig="",runningJobs=new Set(),lastToolOut="";
+let currentRoom=null,brainView=null,syncNote="Local",skillNote="",lastSig="",runningJobs=new Set(),lastToolOut="",patchExport="";
 
 function saveLocal(){try{localStorage.setItem("navior",JSON.stringify(S))}catch(e){}}
 function el(t,text,cls,fn){const e=document.createElement(t);if(text!==undefined&&text!==null)e.textContent=text;if(cls)e.className=cls;if(fn)e.onclick=fn;return e}
+
+/* LIVE PATCHES (local sandbox before baking into permanent index.html) */
+let PATCHES=[];
+try{PATCHES=JSON.parse(get("navior-patches")||"[]")}catch(e){PATCHES=[]}
+if(!Array.isArray(PATCHES))PATCHES=[];
+const savePatches=()=>set("navior-patches",JSON.stringify(PATCHES));
+function runPatches(){
+  PATCHES.forEach(p=>{
+    if(!p||!p.enabled||!p.code)return;
+    try{
+      const fn=new Function("NaviOr",p.code);
+      fn({S,B,SK,L,app,saveLocal,saveBrain,saveSkills,openBrain,open,home,settings,logStatus,upsertTask,runLogosPipeline,judgeWithBasal});
+      p.lastErr="";
+    }catch(e){
+      p.lastErr=e.message||String(e);
+      logStatus(`Patch err (${p.name}): ${p.lastErr}`);
+    }
+  });
+  savePatches();
+}
 
 /* REAL EXECUTABLE TOOLS */
 async function sha256Hex(str){
@@ -485,7 +506,7 @@ function renderPipeline(t){
   return wrap;
 }
 
-/* SETTINGS */
+/* SETTINGS (+ Live Patches sandbox) */
 function settings(){
   currentRoom="settings";
   app.replaceChildren(el("button","← Back","",()=>history.back()),el("h2","Settings"));
@@ -503,8 +524,8 @@ function settings(){
   });
   app.append(keysCard);
 
-  const stCard=el("details");stCard.open=true;
-  stCard.append(el("summary","Station AIs (Plan / Equip / Build / Inspect / Repair / Basal) ▾"));
+  const stCard=el("details");
+  stCard.append(el("summary","Station AIs (Ignis / Plan / Equip / Build / Inspect / Repair / Basal) ▾"));
   STATIONS.forEach(st=>{
     const row=el("div","","card");
     row.append(el("b",st.toUpperCase()+(st==="inspect"||st==="basal"?" (prefers diff AI from Build)":"")));
@@ -534,6 +555,49 @@ function settings(){
     settings();
   }));
   app.append(capCard);
+
+  const patchCard=el("details");patchCard.open=true;
+  patchCard.append(el("summary","Patches (Live JS Sandbox) ▾"));
+  const pn=el("input");pn.placeholder="Patch name (e.g. gold-header-note)";
+  const pc=el("textarea");pc.rows=5;pc.className="code-box";
+  pc.placeholder="// Receives NaviOr: {S,B,SK,L,app,saveLocal,saveBrain,openBrain,logStatus}\n// Example: NaviOr.logStatus('Patch active')";
+  const pErr=el("div");
+  patchCard.append(pn,pc,el("button","Test & Save Patch","gold",()=>{
+    const name=(pn.value.trim()||"patch-"+(PATCHES.length+1));
+    const code=pc.value.trim();if(!code)return;
+    const item={id:uid(),name,code,enabled:true,lastErr:""};
+    try{
+      const fn=new Function("NaviOr",code);
+      fn({S,B,SK,L,app,saveLocal,saveBrain,saveSkills,openBrain,open,home,settings,logStatus,upsertTask,runLogosPipeline,judgeWithBasal});
+      PATCHES.unshift(item);savePatches();
+      logStatus(`Applied live patch: ${name}`);
+      settings();
+    }catch(e){
+      pErr.replaceChildren(resultBox("Patch error: "+e.message));
+    }
+  }),pErr);
+
+  PATCHES.forEach((p,i)=>{
+    const row=el("div","","card");
+    row.append(
+      el("b",p.name),
+      el("span",p.enabled?"ON":"OFF","badge "+(p.enabled?"live":"")),
+      el("pre",p.code,"reply code-box")
+    );
+    if(p.lastErr)row.append(el("p","Error: "+p.lastErr,"muted"));
+    row.append(
+      el("button",p.enabled?"Disable":"Enable","small-btn",()=>{p.enabled=!p.enabled;savePatches();settings()}),
+      el("button","Export for HTML","small-btn",()=>{
+        patchExport=`/* PATCH: ${p.name} */\n(function(NaviOr){${p.code}})({S,B,SK,L,app,saveLocal,saveBrain,saveSkills,openBrain,open,home,settings,logStatus,upsertTask,runLogosPipeline,judgeWithBasal});`;
+        if(navigator.clipboard)navigator.clipboard.writeText(patchExport).catch(()=>{});
+        settings();
+      }),
+      el("button","Delete","small-btn btn-danger",()=>{PATCHES.splice(i,1);savePatches();settings()})
+    );
+    patchCard.append(row);
+  });
+  if(patchExport)patchCard.append(resultBox(patchExport));
+  app.append(patchCard);
 
   const sbCard=el("div","","card");
   const u=el("input");u.placeholder="Supabase URL";u.value=get("navior-sb-url");
@@ -580,7 +644,7 @@ function openBrain(sub){
   app.append(el("button","BACK","stack-btn",()=>history.back()));
 }
 
-/* MEMORIA */
+/* MEMORIA (with inline Control AI routing) */
 function viewMemoria(){
   app.append(el("h2","MEMORIA"));
   const dRules=el("details");dRules.append(el("summary","RULES ▾"));
@@ -621,13 +685,34 @@ function viewMemoria(){
   const pi=el("input");pi.value=S.illuminum.pulse||"";pi.placeholder="Now";
   dGoals.append(gi,pi,el("button","Save","gold",async()=>{S.illuminum.goal=gi.value.trim();S.illuminum.pulse=pi.value.trim();await syncRoom("illuminum")}));
 
-  const dAI=el("details");dAI.append(el("summary","CONTROL AI ▾"));
-  dAI.append(el("p",`Build: ${provOf("illuminum","build")} · Inspect: ${provOf("illuminum","inspect")} · Basal: ${provOf("illuminum","basal")}`,"muted"),el("button","Settings","",()=>settings()));
+  const dAI=el("details");dAI.open=true;dAI.append(el("summary","CONTROL AI ▾"));
+  const controls=STATIONS.map(role=>{
+    const row=el("div","","tools");
+    row.append(el("b",role.toUpperCase()));
+    const sel=el("select");sel.style.width="auto";
+    Object.keys(AI).forEach(p=>{const o=el("option",AI[p][0]+(get("navior-key-"+p)?"":" (no key)"));o.value=p;sel.append(o)});
+    sel.value=provOf("illuminum",role);
+    const mod=el("input");mod.style.width="auto";mod.style.flex="1";mod.placeholder="model override";mod.value=get(`navior-station-model-${role}`);
+    row.append(sel,mod);
+    return{role,sel,mod,row};
+  });
+  controls.forEach(c=>dAI.append(c.row));
+  dAI.append(
+    el("button","Save AI Routing","gold",()=>{
+      controls.forEach(c=>{
+        set(`navior-station-prov-${c.role}`,c.sel.value);
+        set(`navior-station-model-${c.role}`,c.mod.value.trim());
+      });
+      logStatus("Updated inline Control AI routing");
+      openBrain("memoria");
+    }),
+    el("button","API Keys & Patches → Settings","stack-btn",()=>settings())
+  );
 
   app.append(dRules,dBrand,dWins,dSkills,dGoals,dAI);
 }
 
-/* IGNIS */
+/* IGNIS (Generate Task + Generate Ideas + Send to Basal) */
 function viewIgnis(){
   app.append(el("h2","IGNIS"));
   const br=el("select");Object.keys(L).forEach(k=>{const o=el("option","Branch: "+L[k][0]);o.value=k;br.append(o)});
@@ -675,20 +760,41 @@ function viewIgnis(){
     try{
       const sk=matchingSkills(idea,br.value);
       const sys=[CORE,skillsPrompt(sk),toolSpecsText()].filter(Boolean).join("\n\n");
-      const r=await callAI("illuminum",sys,`${memoriaCtx(br.value)}\nIdea: ${idea}\nTurn this into 1 concrete task under 25 words.`,0.4,"plan",400);
+      const r=await callAI("illuminum",sys,`${memoriaCtx(br.value)}\nIdea: ${idea}\nTurn this into 1 concrete task under 25 words.`,0.4,"ignis",400);
       out.append(resultBox(r));
       const b=el("button","Send","gold",()=>sendToBasal(r,b));out.append(b);
     }catch(e){out.append(resultBox(e.message))}
     genBtn.disabled=false;
   });
 
-  app.append(br,inp,genBtn,out);
+  const ideasBtn=el("button","Generate Ideas","stack-btn",async()=>{
+    const seed=inp.value.trim()||L[br.value][2];
+    ideasBtn.disabled=true;out.replaceChildren();
+    try{
+      const sk=matchingSkills(seed,br.value);
+      const sys=[CORE,skillsPrompt(sk),"Return ONLY a JSON array of 3 distinct, grounded concept strings under 22 words each. No fake stats or prices."].join("\n\n");
+      const r=await callAI("illuminum",sys,`${memoriaCtx(br.value)}\nSeed: ${seed}`,0.65,"ignis",500);
+      const arr=JSON.parse(r.slice(r.indexOf("["),r.lastIndexOf("]")+1));
+      const s=room(br.value);
+      arr.forEach(idea=>{
+        s.ideas.unshift(idea);
+        const card=el("div","","card");
+        card.append(el("p",idea));
+        const sendB=el("button","Send to Basal","gold",()=>sendToBasal(idea,sendB));
+        card.append(sendB);
+        out.append(card);
+      });
+      saveLocal();
+    }catch(e){out.append(resultBox(e.message))}
+    ideasBtn.disabled=false;
+  });
+
+  app.append(br,inp,genBtn,ideasBtn,out);
 }
 
-/* LOGOS (process, clear worked tasks, add & run real tools) */
+/* LOGOS */
 function viewLogos(){
   app.append(el("h2","LOGOS"));
-
   const queue=S.illuminum.tasks.filter(t=>t.state==="todo"||t.state==="working");
   const workedCount=S.illuminum.tasks.filter(t=>t.state==="done"||t.state==="approved_ready").length;
 
@@ -926,6 +1032,6 @@ function open(k){
 
 setInterval(()=>{if(document.hidden||!sbCfg())return;pullFromSupabase(true).then(()=>{if(sig()!==lastSig&&!/INPUT|TEXTAREA|SELECT/.test((document.activeElement||{}).tagName||""))redraw()})},20000);
 window.onpopstate=e=>{if(!e.state)return home();if(e.state.room==="settings")return settings();if(e.state.room==="illuminum")return openBrain(e.state.sub||null);open(e.state.room)};
-history.replaceState(null,"");home();loadExternalSkills();pullFromSupabase(false);
+history.replaceState(null,"");home();runPatches();loadExternalSkills();pullFromSupabase(false);
 if("serviceWorker" in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script></body></html>
