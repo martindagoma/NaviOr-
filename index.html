@@ -48,7 +48,6 @@ details summary{cursor:pointer;color:#f4f4f5;font-weight:600;letter-spacing:.04e
 .stack-btn{width:100%;margin-top:8px;text-align:center}
 .reject-box{margin-top:8px;padding:10px;border:1px solid #ef444466;border-radius:10px;background:#160e10}
 
-/* Phase 2: Assembly line, verdicts, Forge showcase */
 .pipeline{display:flex;gap:4px;flex-wrap:wrap;margin:8px 0}
 .step{flex:1;min-width:54px;text-align:center;font-size:.66rem;padding:5px 3px;border-radius:8px;border:1px solid #27272a;background:#0b0b0d;color:#71717a}
 .step.active{border-color:#ffd36b;color:#ffd36b;background:#14130e;box-shadow:0 0 12px #ffd36b33}
@@ -64,10 +63,12 @@ details summary{cursor:pointer;color:#f4f4f5;font-weight:600;letter-spacing:.04e
 .node{padding:4px 8px;border-radius:8px;border:1px solid #27272a;background:#09090b}
 .node.ok{border-color:#22c55e66;color:#4ade80}
 .node.off{border-color:#71717a66;color:#a1a1aa}
-.verdict-row{display:flex;gap:8px;margin-top:10px}
-.verdict-row button{flex:1}
+.verdict-row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.verdict-row button{flex:1;min-width:90px}
 .btn-danger{background:#1b0f11;border-color:#ef444466;color:#f87171}
 .small-btn{width:auto;padding:4px 8px;font-size:.76rem}
+.logos-bar{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.logos-bar button{flex:1;min-width:120px}
 </style></head><body><main id="app"></main>
 <script>
 const L={
@@ -84,6 +85,12 @@ const TECH_CONTEXT=`Stack: Termux Python 3 + requests, static HTML/JS, Supabase 
 const REJECT_REASONS=["off_voice","wrong_fact","generic_fluff","wrong_division","bad_formatting","mandate_fail"];
 const STATIONS=["plan","equip","build","inspect","repair","basal"];
 const PIPELINE_STEPS=["plan","equip","build","inspect","repair","ship"];
+const TOOL_KINDS=[
+  ["http_get","HTTP GET (real fetch)"],
+  ["json_check","JSON Validator"],
+  ["sha256","SHA-256 Hash"],
+  ["word_count","Word & Line Count"]
+];
 
 let S={illuminum:{awake:true}};
 try{S=JSON.parse(localStorage.getItem("navior"))||S}catch(e){}
@@ -104,10 +111,44 @@ const app=document.getElementById("app");
 const get=n=>{try{return localStorage.getItem(n)||""}catch(e){return""}};
 const set=(n,v)=>{try{v?localStorage.setItem(n,v):localStorage.removeItem(n)}catch(e){}};
 const uid=()=>crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2,12);
-let currentRoom=null,brainView=null,syncNote="Local",skillNote="",lastSig="",runningJobs=new Set();
+let currentRoom=null,brainView=null,syncNote="Local",skillNote="",lastSig="",runningJobs=new Set(),lastToolOut="";
 
 function saveLocal(){try{localStorage.setItem("navior",JSON.stringify(S))}catch(e){}}
 function el(t,text,cls,fn){const e=document.createElement(t);if(text!==undefined&&text!==null)e.textContent=text;if(cls)e.className=cls;if(fn)e.onclick=fn;return e}
+
+/* REAL EXECUTABLE TOOLS */
+async function sha256Hex(str){
+  if(!globalThis.crypto||!crypto.subtle)throw Error("SHA-256 requires HTTPS or localhost.");
+  const buf=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(String(str)));
+  return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,"0")).join("");
+}
+
+async function runRealTool(tool,input=""){
+  const kind=tool.kind||"word_count";
+  const target=(input||tool.spec||"").trim();
+  if(kind==="http_get"){
+    if(!/^https?:\/\//i.test(target))throw Error("Provide a valid http(s) URL in spec or input.");
+    const ctrl=new AbortController();
+    const timer=setTimeout(()=>ctrl.abort(),10000);
+    try{
+      const r=await fetch(target,{signal:ctrl.signal});
+      const txt=await r.text();
+      return `HTTP ${r.status} (${target})\n${txt.slice(0,600)}`;
+    }finally{clearTimeout(timer)}
+  }
+  if(kind==="json_check"){
+    const parsed=JSON.parse(target);
+    const keys=Array.isArray(parsed)?`array(${parsed.length})`:`object(${Object.keys(parsed).length} keys)`;
+    return `Valid JSON · ${keys}`;
+  }
+  if(kind==="sha256"){
+    const hex=await sha256Hex(target);
+    return `SHA-256: ${hex}`;
+  }
+  const words=target?target.trim().split(/\s+/).length:0;
+  const lines=target?target.split(/\r?\n/).length:0;
+  return `Words: ${words} · Lines: ${lines} · Chars: ${target.length}`;
+}
 
 /* AI PROVIDERS & PER-STATION ROUTING */
 const AI={
@@ -173,7 +214,7 @@ async function callAIWithMeta(k,system,user,temp=0.4,role="build",max=1400){
 }
 async function callAI(k,system,user,temp=0.4,role="tasks",max=1400){return(await callAIWithMeta(k,system,user,temp,role,max)).text}
 
-/* SKILLS (in-app + external skills/index.json loader) */
+/* SKILLS */
 const CORE_SKILLS=["honesty","hard-working","deep-understanding","pattern-recognition"];
 const DEFAULT_SKILLS=[
   {name:"honesty",core:true,triggers:"fact,source,verify,claim",rooms:"",pinned:false,body:"No invented links, handles, stats, prices, or scores. Say when something is missing."},
@@ -229,10 +270,10 @@ function skillsPrompt(list){
 }
 function toolSpecsText(){
   if(!B.tools.length)return"Registered Tools: none";
-  return"Registered Tools:\n"+B.tools.map(t=>`- ${t.name} [${t.tier}]${t.spec?": "+t.spec:""}`).join("\n");
+  return"Registered Tools:\n"+B.tools.map(t=>`- ${t.name} [${t.kind||t.tier||"tool"}]${t.spec?": "+t.spec:""}`).join("\n");
 }
 
-/* SUPABASE SYNC (preserves local extra task fields) */
+/* SUPABASE SYNC */
 function sbCfg(){const url=get("navior-sb-url").replace(/\/+$/,""),key=get("navior-sb-key");return url&&key?{url,key}:null}
 async function sbFetch(path,opts={}){
   const cfg=sbCfg();if(!cfg)return null;
@@ -251,13 +292,12 @@ async function pullFromSupabase(silent=false){
     for(const id of gone())await deleteTaskDB(id);
     const [rooms,tasks]=await Promise.all([sbFetch("navior_rooms?select=*"),sbFetch("navior_tasks?select=*&order=created_at.asc")]);
     const dead=new Set(gone()),remote=new Map((tasks||[]).filter(t=>L[t.room_key]&&!dead.has(t.id)).map(t=>[t.id,t]));
-    const local=new Map();Object.keys(L).forEach(k=>S[k].tasks.forEach(t=>{t.id=t.id||uid();local.set(t.id,[k,t])}));
+    const local=new Map();Object.keys(L).forEach(k=>S[k].tasks.forEach(t=>{if(!dead.has(t.id)){t.id=t.id||uid();local.set(t.id,[k,t])}}));
     const next={};Object.keys(L).forEach(k=>next[k]=[]);const push=[];
     local.forEach(([k,t],id)=>{
       const r=remote.get(id);
       if(t.dirty||(!r&&!t.synced)){next[k].push(t);push.push([k,t])}
       else if(r){
-        // Preserve local extended fields so sync never erases them
         next[r.room_key].push(Object.assign({},t,{id,text:r.text,state:r.state,result:r.result||t.result||"",synced:true}));
       }
     });
@@ -273,12 +313,18 @@ async function syncRoom(k){const s=S[k];s.dirty=true;saveLocal();if(!sbCfg())ret
 async function upsertTask(k,t){if(!t.id)t.id=uid();t.dirty=true;saveLocal();if(!sbCfg())return;try{await sbFetch("navior_tasks",{method:"POST",headers:{Prefer:"resolution=merge-duplicates"},body:JSON.stringify({id:t.id,room_key:k,text:t.text,state:t.state,result:t.result||"",updated_at:new Date().toISOString()})});t.dirty=false;t.synced=true;saveLocal()}catch(e){}}
 async function deleteTaskDB(id){if(!id)return;if(!gone().includes(id))set("navior-deleted",JSON.stringify([...gone(),id]));saveLocal();if(!sbCfg())return;try{await sbFetch("navior_tasks?id=eq."+encodeURIComponent(id),{method:"DELETE"});set("navior-deleted",JSON.stringify(gone().filter(x=>x!==id)))}catch(e){}}
 
+async function removeTaskEverywhere(taskId){
+  Object.keys(L).forEach(k=>{S[k].tasks=S[k].tasks.filter(x=>x.id!==taskId)});
+  saveLocal();
+  await deleteTaskDB(taskId);
+}
+
 const parseTag=t=>{const m=String(t).match(/^\[([a-z]+)\]\s*/i);return m&&L[m[1].toLowerCase()]?m[1].toLowerCase():null};
 const logStatus=line=>{B.statusLog=[`${new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})} · ${line}`,...B.statusLog].slice(0,30);saveBrain()};
 function resultBox(text){const d=el("div","","reply");d.textContent=text;return d}
 function memoriaCtx(br="illuminum"){
   const s=S[br]||S.illuminum;
-  return`Branch:${L[br][0]} Goal:${s.goal||"-"} Now:${s.pulse||"-"} BrandMeaning:${(B.vault||"-").slice(0,500)} Rules:${B.rules.slice(-8).join(" | ")||"none"} Tools:${B.tools.map(t=>t.name+"("+t.tier+")").join(",")||"none"}`;
+  return`Branch:${L[br][0]} Goal:${s.goal||"-"} Now:${s.pulse||"-"} BrandMeaning:${(B.vault||"-").slice(0,500)} Rules:${B.rules.slice(-8).join(" | ")||"none"} Tools:${B.tools.map(t=>t.name+"("+(t.kind||t.tier||"tool")+")").join(",")||"none"}`;
 }
 function safeJSON(text,fallback){
   try{
@@ -288,7 +334,7 @@ function safeJSON(text,fallback){
   return fallback;
 }
 
-/* BASAL GANGLIA JUDGE (never publishes, spends, or edits Memoria) */
+/* BASAL GANGLIA JUDGE */
 async function judgeWithBasal(stage,brKey,content,sk){
   const sys=`You are Basal Ganglia, NaviOr's strict judge at gate "${stage}".
 Evaluate strictly against Memoria (goals, brand meaning, rules) and active skills.
@@ -310,7 +356,7 @@ Return ONLY valid JSON:
   };
 }
 
-/* LOGOS ASSEMBLY LINE: Plan > Equip > Build > Inspect > Repair > Ship */
+/* LOGOS ASSEMBLY LINE */
 async function runLogosPipeline(t){
   if(runningJobs.has(t.id))return;
   runningJobs.add(t.id);
@@ -332,7 +378,6 @@ async function runLogosPipeline(t){
   };
 
   try{
-    // 1. PLAN
     if(!t.planOut){
       mark("plan","active");
       const r=await callAIWithMeta(brKey,baseSys,`${memoriaCtx(brKey)}\nTask: ${t.text}\n${t.feedback?"User feedback: "+t.feedback+"\n":""}\nCreate a concise, concrete execution plan (3-5 bullet points).`,0.3,"plan",700);
@@ -342,20 +387,28 @@ async function runLogosPipeline(t){
       logStatus(`Plan done [${r.providerName}] for ${t.text}`);
     }
 
-    // 2. EQUIP
     if(!t.equipOut){
       mark("equip","active");
-      const r=await callAIWithMeta(brKey,baseSys,`${memoriaCtx(brKey)}\nTask: ${t.text}\nPlan:\n${t.planOut}\nList the exact skills and tools from above to use and one sentence on how each applies.`,0.2,"equip",500);
+      const toolRuns=[];
+      for(const tool of B.tools.slice(0,3)){
+        try{
+          const out=await runRealTool(tool,t.text);
+          toolRuns.push(`${tool.name}: ${out.slice(0,180)}`);
+        }catch(err){
+          toolRuns.push(`${tool.name} ERR: ${err.message}`);
+        }
+      }
+      t.toolOutputs=toolRuns;
+      const r=await callAIWithMeta(brKey,baseSys,`${memoriaCtx(brKey)}\nTask: ${t.text}\nPlan:\n${t.planOut}\nReal tool runs:\n${toolRuns.join("\n")||"none"}\nConfirm which skills and tools apply.`,0.2,"equip",500);
       t.equipOut=r.text;
       t.trace.push({station:"equip",ai:`${r.providerName} (${r.model})`,fallback:r.usedFallback});
       mark("equip","done",r.providerName);
-      logStatus(`Equip done [${r.providerName}]`);
+      logStatus(`Equip done [${r.providerName}] · ${toolRuns.length} tool(s)`);
     }
 
-    // 3. BUILD
     if(!t.result||t.feedback){
       mark("build","active");
-      const r=await callAIWithMeta(brKey,baseSys,`${memoriaCtx(brKey)}\nTask: ${t.text}\nPlan:\n${t.planOut}\nEquip:\n${t.equipOut}\n${t.feedback?"Requested changes: "+t.feedback+"\n":""}\nDeliver the complete, finished work ready for review. No placeholders or invented facts.`,0.4,"build",1800);
+      const r=await callAIWithMeta(brKey,baseSys,`${memoriaCtx(brKey)}\nTask: ${t.text}\nPlan:\n${t.planOut}\nEquip:\n${t.equipOut}\nReal tool outputs:\n${(t.toolOutputs||[]).join("\n")||"none"}\n${t.feedback?"Requested changes: "+t.feedback+"\n":""}\nDeliver the complete, finished work ready for review. No placeholders or invented facts.`,0.4,"build",1800);
       t.result=r.text;
       t.feedback="";
       t.trace.push({station:"build",ai:`${r.providerName} (${r.model})`,fallback:r.usedFallback});
@@ -363,7 +416,6 @@ async function runLogosPipeline(t){
       logStatus(`Build done [${r.providerName}]`);
     }
 
-    // 4. INSPECT + 5. REPAIR loop (max 2 auto-fixes)
     let passed=false;
     for(let attempt=0;attempt<=2;attempt++){
       mark("inspect","active");
@@ -392,7 +444,6 @@ async function runLogosPipeline(t){
       }
     }
 
-    // 6. SHIP -> Basal gate (Logos > Forge)
     mark("ship","active");
     const gate=await judgeWithBasal("Logos→Forge",brKey,t.result,sk);
     t.verdict=passed&&gate.verdict==="pass"?"pass":(gate.verdict==="block"||!passed?"block":"fix");
@@ -418,7 +469,7 @@ async function runLogosPipeline(t){
 function healthStrip(){
   const gate=S.illuminum.tasks.filter(t=>t.state==="suggest").length;
   const logos=S.illuminum.tasks.filter(t=>t.state==="todo"||t.state==="working").length;
-  const forge=S.illuminum.tasks.filter(t=>t.state==="review").length;
+  const forge=S.illuminum.tasks.filter(t=>t.state==="review"||t.state==="approved_ready").length;
   return el("div",`${syncNote} · ${calls()}/${cap()} · Gate:${gate} · Logos:${logos} · Forge:${forge}`,"health");
 }
 
@@ -529,7 +580,7 @@ function openBrain(sub){
   app.append(el("button","BACK","stack-btn",()=>history.back()));
 }
 
-/* MEMORIA (with Trigger words, Rooms, Pin) */
+/* MEMORIA */
 function viewMemoria(){
   app.append(el("h2","MEMORIA"));
   const dRules=el("details");dRules.append(el("summary","RULES ▾"));
@@ -576,7 +627,7 @@ function viewMemoria(){
   app.append(dRules,dBrand,dWins,dSkills,dGoals,dAI);
 }
 
-/* IGNIS (Basal auto-gate: 🟢 auto-flows through Logos; 🟡 auto-fixes up to 2x; 🔴 waits for you) */
+/* IGNIS */
 function viewIgnis(){
   app.append(el("h2","IGNIS"));
   const br=el("select");Object.keys(L).forEach(k=>{const o=el("option","Branch: "+L[k][0]);o.value=k;br.append(o)});
@@ -593,8 +644,7 @@ function viewIgnis(){
       let curText=text,gate=null;
       for(let attempt=0;attempt<=2;attempt++){
         gate=await judgeWithBasal("Ignis→Logos",brKey,curText,sk);
-        if(gate.verdict==="pass")break;
-        if(gate.verdict==="block")break;
+        if(gate.verdict==="pass"||gate.verdict==="block")break;
         if(gate.verdict==="fix"&&attempt<2){
           const fx=await callAIWithMeta(brKey,[CORE,skillsPrompt(sk)].join("\n\n"),`${memoriaCtx(brKey)}\nImprove this task based on Basal's note: ${gate.fixes||gate.reasons.join("; ")}\nTask: ${curText}\nReturn ONLY the improved task under 30 words.`,0.3,"repair",300);
           curText=fx.text;t.text=`[${brKey}] ${curText}`;t.repairs=attempt+1;
@@ -635,18 +685,66 @@ function viewIgnis(){
   app.append(br,inp,genBtn,out);
 }
 
-/* LOGOS (visible assembly line + resume failed job) */
+/* LOGOS (process, clear worked tasks, add & run real tools) */
 function viewLogos(){
   app.append(el("h2","LOGOS"));
-  const reg=el("details");reg.append(el("summary","TOOL REGISTRY ▾"));
-  const tn=el("input");tn.placeholder="Tool name";
-  const tt=el("select");[["web","Web"],["termux","Termux"]].forEach(([v,l])=>{const o=el("option",l);o.value=v;tt.append(o)});
-  const ts=el("input");ts.placeholder="Spec / command";
-  reg.append(tn,tt,ts,el("button","+ Add Tool","gold",()=>{if(!tn.value.trim())return;B.tools.push({name:tn.value.trim(),tier:tt.value,spec:ts.value.trim()});saveBrain();openBrain("logos")}));
-  B.tools.forEach((x,i)=>{const row=el("div","","tools");row.append(el("span",`${x.name} (${x.tier})`),el("button","×","small-btn",()=>{B.tools.splice(i,1);saveBrain();openBrain("logos")}));reg.append(row)});
 
-  const st=el("div","","card");st.append(el("b","ASSEMBLY LINE"));
   const queue=S.illuminum.tasks.filter(t=>t.state==="todo"||t.state==="working");
+  const workedCount=S.illuminum.tasks.filter(t=>t.state==="done"||t.state==="approved_ready").length;
+
+  const bar=el("div","","logos-bar");
+  const processAll=el("button","Process Queue ("+queue.length+")","gold",async()=>{
+    processAll.disabled=true;
+    for(const t of queue.slice())await runLogosPipeline(t);
+    openBrain("logos");
+  });
+  processAll.disabled=!queue.length||[...runningJobs].length>0;
+
+  const clearWorked=el("button","Clear Worked Tasks ("+workedCount+")","",async()=>{
+    const worked=S.illuminum.tasks.filter(t=>t.state==="done"||t.state==="approved_ready");
+    for(const t of worked)await removeTaskEverywhere(t.id);
+    logStatus(`Cleared ${worked.length} worked task(s)`);
+    openBrain("logos");
+  });
+  clearWorked.disabled=!workedCount;
+  bar.append(processAll,clearWorked);
+  app.append(bar);
+
+  const reg=el("details");reg.open=true;reg.append(el("summary","TOOLS (ADD & RUN) ▾"));
+  const tn=el("input");tn.placeholder="Tool name (e.g. Fetch JSON)";
+  const tk=el("select");TOOL_KINDS.forEach(([v,lbl])=>{const o=el("option",lbl);o.value=v;tk.append(o)});
+  const ts=el("input");ts.placeholder="URL for http_get, or default spec/notes";
+  reg.append(tn,tk,ts,el("button","+ Add Tool","gold",()=>{
+    if(!tn.value.trim())return;
+    B.tools.push({id:uid(),name:tn.value.trim(),kind:tk.value,spec:ts.value.trim()});
+    saveBrain();openBrain("logos");
+  }));
+
+  const runInp=el("textarea");runInp.rows=2;runInp.placeholder="Input to run through a tool (URL, JSON, or text)";
+  const runOut=el("div");if(lastToolOut)runOut.append(resultBox(lastToolOut));
+  reg.append(runInp);
+
+  B.tools.forEach((x,i)=>{
+    const row=el("div","","tools");
+    row.append(
+      el("span",`${x.name} · ${x.kind||"word_count"}`),
+      el("button","Run","gold",async()=>{
+        try{
+          lastToolOut=`[${x.name}] `+(await runRealTool(x,runInp.value));
+          logStatus(`Tool ran: ${x.name}`);
+        }catch(err){
+          lastToolOut=`[${x.name} ERR] ${err.message}`;
+          logStatus(`Tool err (${x.name}): ${err.message}`);
+        }
+        openBrain("logos");
+      }),
+      el("button","×","small-btn",()=>{B.tools.splice(i,1);saveBrain();openBrain("logos")})
+    );
+    reg.append(row);
+  });
+  reg.append(runOut);
+
+  const st=el("div","","card");st.append(el("b","ACTIVE JOBS"));
   if(!queue.length)st.append(el("p","No active jobs in Logos.","muted"));
   queue.forEach(t=>{
     const row=el("div","","card");
@@ -655,7 +753,7 @@ function viewLogos(){
       row.append(el("small",t.trace.map(x=>`${x.station}: ${x.ai}`).join(" → "),"muted"));
     }
     const isRunning=runningJobs.has(t.id);
-    const run=el("button",isRunning?"Running...":(t.planOut?"Resume → Forge":"Run → Forge"),"gold",()=>runLogosPipeline(t));
+    const run=el("button",isRunning?"Running...":(t.planOut?"Resume":"Process"),"gold",()=>runLogosPipeline(t));
     run.disabled=isRunning;
     row.append(el("br"),run);st.append(row);
   });
@@ -663,7 +761,7 @@ function viewLogos(){
   app.append(reg,st);
 }
 
-/* THE FORGE (premium showcase: Red on top, Approve / Send back only, Share after approve) */
+/* THE FORGE */
 function viewForge(){
   app.append(el("h2","THE FORGE"));
   const rank=v=>v==="block"?0:(v==="fix"?1:2);
@@ -681,7 +779,6 @@ function viewForge(){
     meta.append(el("span",vLabel,"badge "+(v==="block"?"err":(v==="fix"?"work":"live"))),el("span",L[brKey]?L[brKey][0]:brKey,"badge build"));
     card.append(meta,el("b",t.text),el("div",t.result||"(No output)","forge-preview"));
 
-    // Details open on tap
     const dWhy=el("details");dWhy.append(el("summary","Why this works"));
     if(t.whyWorks)dWhy.append(el("p",t.whyWorks));
     if(t.basalNote&&t.basalNote.reliedOn&&t.basalNote.reliedOn.length)dWhy.append(el("small","Relied on: "+t.basalNote.reliedOn.join(", "),"muted"));
@@ -711,7 +808,6 @@ function viewForge(){
     dConn.append(flow);
     card.append(dConn);
 
-    // Send back box
     const sbBox=el("div","","reject-box");sbBox.style.display="none";
     const sbInp=el("textarea");sbInp.rows=2;sbInp.placeholder="What should change?";
     sbBox.append(sbInp,el("button","Return to Logos","gold",async()=>{
@@ -740,15 +836,20 @@ function viewForge(){
           await upsertTask("illuminum",t);
           openBrain("forge");
         }),
-        el("button","Send back","btn-danger",()=>{sbBox.style.display=sbBox.style.display==="none"?"":"none"})
+        el("button","Send back","",()=>{sbBox.style.display=sbBox.style.display==="none"?"":"none"})
       );
     }
+    btnRow.append(el("button","Delete","btn-danger",async()=>{
+      await removeTaskEverywhere(t.id);
+      logStatus(`Deleted Forge item: ${t.text}`);
+      openBrain("forge");
+    }));
     card.append(btnRow,sbBox);
     app.append(card);
   });
 }
 
-/* BASAL GANGLIA (shows blocked items + repeated-mistake rule suggestions) */
+/* BASAL GANGLIA */
 function viewBasal(){
   const s=S.illuminum;
   app.append(el("h2","BASAL GANGLIA"));
@@ -769,7 +870,7 @@ function viewBasal(){
     const fixInp=el("input");fixInp.placeholder="Optional fix";
     rejArea.append(reasonSel,fixInp,el("button","Confirm Reject","gold",async()=>{
       s.mistakes.unshift({text:t.text,reason:reasonSel.value,fix:fixInp.value.trim()});
-      s.tasks=s.tasks.filter(x=>x!==t);await syncRoom("illuminum");await deleteTaskDB(t.id);openBrain("basal");
+      await removeTaskEverywhere(t.id);await syncRoom("illuminum");openBrain("basal");
     }));
     c.append(
       el("br"),
