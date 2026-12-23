@@ -35,7 +35,6 @@ li button,li select{width:auto;margin:6px 6px 0 0;padding:6px 10px}
 .badge.err{border-color:#ef444466;color:#f87171}
 details{background:#111114;border:1px solid #27272a;border-radius:12px;padding:8px 12px;margin:8px 0}
 details summary{cursor:pointer;color:#f4f4f5;font-weight:600;letter-spacing:.04em;font-size:.9rem}
-.health{font-size:.76rem;color:#a1a1aa;text-align:center;padding:7px 10px;border:1px solid #27272a;border-radius:10px;background:#111114;margin-bottom:12px}
 .brain-wrap{display:flex;flex-direction:column;align-items:center;gap:10px;margin:8px 0 16px}
 .brain-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%}
 .lobe{background:#14130e;border:1px solid #ffd36b55;border-radius:20px;padding:14px 10px;text-align:center;min-height:86px;display:flex;flex-direction:column;justify-content:center;gap:3px}
@@ -70,6 +69,17 @@ details summary{cursor:pointer;color:#f4f4f5;font-weight:600;letter-spacing:.04e
 .logos-bar{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
 .logos-bar button{flex:1;min-width:120px}
 .code-box{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.8rem}
+
+/* Claude-style clean vertical timeline for Logos */
+.timeline{margin:10px 0 4px;padding:4px 0 4px 16px;border-left:1px solid #27272a;display:flex;flex-direction:column;gap:12px}
+.tl-item{position:relative;font-size:.88rem;line-height:1.35;color:#e4e4e7}
+.tl-item::before{content:"";position:absolute;left:-20.5px;top:6px;width:8px;height:8px;border-radius:50%;background:#a1a1aa}
+.tl-item.ok::before{background:#4ade80}
+.tl-item.warn::before{background:#ffd36b}
+.tl-item.err::before{background:#f87171}
+.tl-time{display:block;font-size:.72rem;color:#71717a;margin-top:2px}
+.mode-row{display:flex;gap:8px;margin:6px 0}
+.mode-row button{flex:1}
 </style></head><body><main id="app"></main>
 <script>
 const L={
@@ -99,25 +109,27 @@ const room=k=>{
   const r=S[k]=Object.assign({awake:false,goal:"",pulse:"",research:"",researchAt:0,auto:false,tasks:[],ideas:[],rejected:[],mistakes:[]},S[k]);
   if(!Array.isArray(r.mistakes))r.mistakes=[];
   if(!Array.isArray(r.rejected))r.rejected=[];
+  if(!Array.isArray(r.ideas))r.ideas=[];
   return r;
 };
 Object.keys(L).forEach(room);
 
-let B={wins:[],rules:[],vault:"",habits:[],forgeHold:[],tools:[],statusLog:[]};
+let B={wins:[],rules:[],vault:"",mission:"",habits:[],forgeHold:[],tools:[],statusLog:[]};
 try{B=Object.assign(B,JSON.parse(localStorage.getItem("navior-brain"))||{})}catch(e){}
 ["tools","wins","rules","statusLog"].forEach(k=>{if(!Array.isArray(B[k]))B[k]=[]});
+if(!B.mission)B.mission="Bring light: answer people's real questions, across all seven branches.";
 const saveBrain=()=>{try{localStorage.setItem("navior-brain",JSON.stringify(B))}catch(e){}};
 
 const app=document.getElementById("app");
 const get=n=>{try{return localStorage.getItem(n)||""}catch(e){return""}};
 const set=(n,v)=>{try{v?localStorage.setItem(n,v):localStorage.removeItem(n)}catch(e){}};
 const uid=()=>crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2,12);
-let currentRoom=null,brainView=null,syncNote="Local",skillNote="",lastSig="",runningJobs=new Set(),lastToolOut="",patchExport="";
+let currentRoom=null,brainView=null,syncNote="Local",skillNote="",lastSig="",runningJobs=new Set(),lastToolOut="",patchExport="",ignisMode="focus";
 
 function saveLocal(){try{localStorage.setItem("navior",JSON.stringify(S))}catch(e){}}
 function el(t,text,cls,fn){const e=document.createElement(t);if(text!==undefined&&text!==null)e.textContent=text;if(cls)e.className=cls;if(fn)e.onclick=fn;return e}
 
-/* LIVE PATCHES (local sandbox before baking into permanent index.html) */
+/* LIVE PATCHES */
 let PATCHES=[];
 try{PATCHES=JSON.parse(get("navior-patches")||"[]")}catch(e){PATCHES=[]}
 if(!Array.isArray(PATCHES))PATCHES=[];
@@ -342,10 +354,20 @@ async function removeTaskEverywhere(taskId){
 
 const parseTag=t=>{const m=String(t).match(/^\[([a-z]+)\]\s*/i);return m&&L[m[1].toLowerCase()]?m[1].toLowerCase():null};
 const logStatus=line=>{B.statusLog=[`${new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})} · ${line}`,...B.statusLog].slice(0,30);saveBrain()};
+function shortLogSummary(line){
+  const idx=line.indexOf(" · ");
+  const time=idx>0?line.slice(0,idx):"";
+  const body=idx>0?line.slice(idx+3):line;
+  const clean=body.replace(/`[^`]+`/g,"file").replace(/\s+/g," ").trim();
+  const short=clean.length>58?clean.slice(0,55).trim()+"…":clean;
+  const kind=/err|fail|rate limit|block/i.test(body)?"err":(/pass|done|finished|ran|cleared|updated/i.test(body)?"ok":"warn");
+  return{time,short,kind};
+}
 function resultBox(text){const d=el("div","","reply");d.textContent=text;return d}
-function memoriaCtx(br="illuminum"){
+function memoriaCtx(br="illuminum",mode="focus"){
   const s=S[br]||S.illuminum;
-  return`Branch:${L[br][0]} Goal:${s.goal||"-"} Now:${s.pulse||"-"} BrandMeaning:${(B.vault||"-").slice(0,500)} Rules:${B.rules.slice(-8).join(" | ")||"none"} Tools:${B.tools.map(t=>t.name+"("+(t.kind||t.tier||"tool")+")").join(",")||"none"}`;
+  const focusPart=mode==="explore"?"Focus: (ignored in Explore mode)":`Focus:${s.goal||S.illuminum.goal||"-"}`;
+  return`Branch:${L[br][0]} Mission:${B.mission||"-"} ${focusPart} Now:${s.pulse||"-"} BrandMeaning:${(B.vault||"-").slice(0,500)} Rules:${B.rules.slice(-8).join(" | ")||"none"} Tools:${B.tools.map(t=>t.name+"("+(t.kind||t.tier||"tool")+")").join(",")||"none"}`;
 }
 function safeJSON(text,fallback){
   try{
@@ -356,13 +378,16 @@ function safeJSON(text,fallback){
 }
 
 /* BASAL GANGLIA JUDGE */
-async function judgeWithBasal(stage,brKey,content,sk){
+async function judgeWithBasal(stage,brKey,content,sk,mode="focus"){
+  const exploreNote=mode==="explore"
+    ?"This is EXPLORE mode: do NOT block an idea just for being off this week's focus goal. As long as it fits the broad Mission and rules, pass it (or note to park for later)."
+    :"This is FOCUS mode: evaluate against both the Mission and this week's Focus goal.";
   const sys=`You are Basal Ganglia, NaviOr's strict judge at gate "${stage}".
-Evaluate strictly against Memoria (goals, brand meaning, rules) and active skills.
-Flag anything not grounded in Memoria or containing invented facts/links/stats.
+${exploreNote}
+Flag anything containing invented facts/links/stats.
 Return ONLY valid JSON:
-{"verdict":"pass"|"fix"|"block","reasons":["short reason"],"reliedOn":["rule/goal/skill name"],"weakSpots":["short weak spot"],"fixes":"concrete fix instructions if verdict is fix","whyWorks":"why this meets goals/rules"}`;
-  const user=`${memoriaCtx(brKey)}\n\n${skillsPrompt(sk)}\n\nContent to judge:\n${content}`;
+{"verdict":"pass"|"fix"|"block","reasons":["short reason"],"reliedOn":["rule/mission/skill name"],"weakSpots":["short weak spot"],"fixes":"concrete fix instructions if verdict is fix","whyWorks":"why this meets mission/rules"}`;
+  const user=`${memoriaCtx(brKey,mode)}\n\n${skillsPrompt(sk)}\n\nContent to judge:\n${content}`;
   const res=await callAIWithMeta(brKey,sys,user,0.1,"basal",600);
   const parsed=safeJSON(res.text,{verdict:"block",reasons:["Could not parse Basal verdict"],reliedOn:["honesty"],weakSpots:["Malformed judge output"],fixes:"",whyWorks:""});
   const v=["pass","fix","block"].includes(parsed.verdict)?parsed.verdict:"block";
@@ -382,6 +407,7 @@ async function runLogosPipeline(t){
   if(runningJobs.has(t.id))return;
   runningJobs.add(t.id);
   const brKey=t.branch||parseTag(t.text)||"illuminum";
+  const mode=t.mode||"focus";
   t.branch=brKey;
   t.state="working";
   t.repairs=t.repairs||0;
@@ -401,11 +427,11 @@ async function runLogosPipeline(t){
   try{
     if(!t.planOut){
       mark("plan","active");
-      const r=await callAIWithMeta(brKey,baseSys,`${memoriaCtx(brKey)}\nTask: ${t.text}\n${t.feedback?"User feedback: "+t.feedback+"\n":""}\nCreate a concise, concrete execution plan (3-5 bullet points).`,0.3,"plan",700);
+      const r=await callAIWithMeta(brKey,baseSys,`${memoriaCtx(brKey,mode)}\nTask: ${t.text}\n${t.feedback?"User feedback: "+t.feedback+"\n":""}\nCreate a concise, concrete execution plan (3-5 bullet points).`,0.3,"plan",700);
       t.planOut=r.text;
       t.trace.push({station:"plan",ai:`${r.providerName} (${r.model})`,fallback:r.usedFallback});
       mark("plan","done",r.providerName);
-      logStatus(`Plan done [${r.providerName}] for ${t.text}`);
+      logStatus(`Plan done [${r.providerName}]`);
     }
 
     if(!t.equipOut){
@@ -420,16 +446,16 @@ async function runLogosPipeline(t){
         }
       }
       t.toolOutputs=toolRuns;
-      const r=await callAIWithMeta(brKey,baseSys,`${memoriaCtx(brKey)}\nTask: ${t.text}\nPlan:\n${t.planOut}\nReal tool runs:\n${toolRuns.join("\n")||"none"}\nConfirm which skills and tools apply.`,0.2,"equip",500);
+      const r=await callAIWithMeta(brKey,baseSys,`${memoriaCtx(brKey,mode)}\nTask: ${t.text}\nPlan:\n${t.planOut}\nReal tool runs:\n${toolRuns.join("\n")||"none"}\nConfirm which skills and tools apply.`,0.2,"equip",500);
       t.equipOut=r.text;
       t.trace.push({station:"equip",ai:`${r.providerName} (${r.model})`,fallback:r.usedFallback});
       mark("equip","done",r.providerName);
-      logStatus(`Equip done [${r.providerName}] · ${toolRuns.length} tool(s)`);
+      logStatus(`Equip done · ${toolRuns.length} tool(s)`);
     }
 
     if(!t.result||t.feedback){
       mark("build","active");
-      const r=await callAIWithMeta(brKey,baseSys,`${memoriaCtx(brKey)}\nTask: ${t.text}\nPlan:\n${t.planOut}\nEquip:\n${t.equipOut}\nReal tool outputs:\n${(t.toolOutputs||[]).join("\n")||"none"}\n${t.feedback?"Requested changes: "+t.feedback+"\n":""}\nDeliver the complete, finished work ready for review. No placeholders or invented facts.`,0.4,"build",1800);
+      const r=await callAIWithMeta(brKey,baseSys,`${memoriaCtx(brKey,mode)}\nTask: ${t.text}\nPlan:\n${t.planOut}\nEquip:\n${t.equipOut}\nReal tool outputs:\n${(t.toolOutputs||[]).join("\n")||"none"}\n${t.feedback?"Requested changes: "+t.feedback+"\n":""}\nDeliver the complete, finished work ready for review. No placeholders or invented facts.`,0.4,"build",1800);
       t.result=r.text;
       t.feedback="";
       t.trace.push({station:"build",ai:`${r.providerName} (${r.model})`,fallback:r.usedFallback});
@@ -440,7 +466,7 @@ async function runLogosPipeline(t){
     let passed=false;
     for(let attempt=0;attempt<=2;attempt++){
       mark("inspect","active");
-      const insp=await callAIWithMeta(brKey,`You are Logos Inspector (different AI from Build). Audit the work strictly against Memoria, skills, and task requirements. Return ONLY JSON: {"verdict":"pass"|"fix"|"block","issues":"short issues","whyWorks":"goals/rules met","weakSpots":["spot"]}`,`${memoriaCtx(brKey)}\n${skillsPrompt(sk)}\nTask: ${t.text}\nWork:\n${t.result}`,0.1,"inspect",600);
+      const insp=await callAIWithMeta(brKey,`You are Logos Inspector (different AI from Build). Audit the work strictly against Memoria, skills, and task requirements. Return ONLY JSON: {"verdict":"pass"|"fix"|"block","issues":"short issues","whyWorks":"goals/rules met","weakSpots":["spot"]}`,`${memoriaCtx(brKey,mode)}\n${skillsPrompt(sk)}\nTask: ${t.text}\nWork:\n${t.result}`,0.1,"inspect",600);
       const ip=safeJSON(insp.text,{verdict:"fix",issues:"Review needed",whyWorks:"",weakSpots:[]});
       t.trace.push({station:"inspect",ai:`${insp.providerName} (${insp.model})`,fallback:insp.usedFallback});
       t.whyWorks=ip.whyWorks||"";
@@ -454,11 +480,11 @@ async function runLogosPipeline(t){
       if(attempt<2){
         t.repairs=(t.repairs||0)+1;
         mark("repair","active");
-        const rep=await callAIWithMeta(brKey,baseSys,`${memoriaCtx(brKey)}\nTask: ${t.text}\nCurrent work:\n${t.result}\nIssues to fix:\n${ip.issues}\nFix the issues directly and return the full improved work.`,0.3,"repair",1800);
+        const rep=await callAIWithMeta(brKey,baseSys,`${memoriaCtx(brKey,mode)}\nTask: ${t.text}\nCurrent work:\n${t.result}\nIssues to fix:\n${ip.issues}\nFix the issues directly and return the full improved work.`,0.3,"repair",1800);
         t.result=rep.text;
         t.trace.push({station:"repair",ai:`${rep.providerName} (${rep.model})`,fallback:rep.usedFallback});
         mark("repair","done",`${rep.providerName} (#${t.repairs})`);
-        logStatus(`Auto-repair #${t.repairs} [${rep.providerName}]`);
+        logStatus(`Repair #${t.repairs} done [${rep.providerName}]`);
       }else{
         mark("inspect","err","Max repairs hit");
         mark("repair","err","Escalated");
@@ -466,7 +492,7 @@ async function runLogosPipeline(t){
     }
 
     mark("ship","active");
-    const gate=await judgeWithBasal("Logos→Forge",brKey,t.result,sk);
+    const gate=await judgeWithBasal("Logos→Forge",brKey,t.result,sk,mode);
     t.verdict=passed&&gate.verdict==="pass"?"pass":(gate.verdict==="block"||!passed?"block":"fix");
     t.basalNote=gate;
     if(gate.whyWorks)t.whyWorks=gate.whyWorks;
@@ -474,7 +500,7 @@ async function runLogosPipeline(t){
     t.trace.push({station:"basal",ai:gate.ai,fallback:false});
     mark("ship",t.verdict==="pass"?"done":(t.verdict==="fix"?"active":"err"),t.verdict);
     t.state="review";
-    logStatus(`Shipped to Forge (${t.verdict}): ${t.text}`);
+    logStatus(`Shipped to Forge (${t.verdict})`);
     await upsertTask("illuminum",t);
   }catch(e){
     logStatus("Logos paused: "+e.message);
@@ -485,13 +511,6 @@ async function runLogosPipeline(t){
     runningJobs.delete(t.id);
     if(currentRoom==="illuminum")openBrain(t.state==="review"?"forge":"logos");
   }
-}
-
-function healthStrip(){
-  const gate=S.illuminum.tasks.filter(t=>t.state==="suggest").length;
-  const logos=S.illuminum.tasks.filter(t=>t.state==="todo"||t.state==="working").length;
-  const forge=S.illuminum.tasks.filter(t=>t.state==="review"||t.state==="approved_ready").length;
-  return el("div",`${syncNote} · ${calls()}/${cap()} · Gate:${gate} · Logos:${logos} · Forge:${forge}`,"health");
 }
 
 function renderPipeline(t){
@@ -506,12 +525,13 @@ function renderPipeline(t){
   return wrap;
 }
 
-/* SETTINGS (+ Live Patches sandbox) */
+/* SETTINGS */
 function settings(){
   currentRoom="settings";
+  window.scrollTo(0,0);
   app.replaceChildren(el("button","← Back","",()=>history.back()),el("h2","Settings"));
 
-  const keysCard=el("details");keysCard.open=true;
+  const keysCard=el("details");
   keysCard.append(el("summary","AI Providers & Keys ▾"));
   Object.keys(AI).forEach(p=>{
     const d=el("details"),key=el("input"),m=el("input");
@@ -525,7 +545,7 @@ function settings(){
   app.append(keysCard);
 
   const stCard=el("details");
-  stCard.append(el("summary","Station AIs (Ignis / Plan / Equip / Build / Inspect / Repair / Basal) ▾"));
+  stCard.append(el("summary","Station AIs ▾"));
   STATIONS.forEach(st=>{
     const row=el("div","","card");
     row.append(el("b",st.toUpperCase()+(st==="inspect"||st==="basal"?" (prefers diff AI from Build)":"")));
@@ -556,11 +576,11 @@ function settings(){
   }));
   app.append(capCard);
 
-  const patchCard=el("details");patchCard.open=true;
+  const patchCard=el("details");
   patchCard.append(el("summary","Patches (Live JS Sandbox) ▾"));
   const pn=el("input");pn.placeholder="Patch name (e.g. gold-header-note)";
   const pc=el("textarea");pc.rows=5;pc.className="code-box";
-  pc.placeholder="// Receives NaviOr: {S,B,SK,L,app,saveLocal,saveBrain,openBrain,logStatus}\n// Example: NaviOr.logStatus('Patch active')";
+  pc.placeholder="// Receives NaviOr: {S,B,SK,L,app,saveLocal,saveBrain,openBrain,logStatus}";
   const pErr=el("div");
   patchCard.append(pn,pc,el("button","Test & Save Patch","gold",()=>{
     const name=(pn.value.trim()||"patch-"+(PATCHES.length+1));
@@ -599,10 +619,11 @@ function settings(){
   if(patchExport)patchCard.append(resultBox(patchExport));
   app.append(patchCard);
 
-  const sbCard=el("div","","card");
+  const sbCard=el("details");
+  sbCard.append(el("summary","Supabase Sync ▾"));
   const u=el("input");u.placeholder="Supabase URL";u.value=get("navior-sb-url");
   const k=el("input");k.type="password";k.placeholder="Supabase Anon Key";k.value=get("navior-sb-key");
-  sbCard.append(el("b","Supabase Sync"),u,k,el("button","Save Supabase","gold",async()=>{
+  sbCard.append(u,k,el("button","Save Supabase","gold",async()=>{
     set("navior-sb-url",u.value.trim());set("navior-sb-key",k.value.trim());await pullFromSupabase(false);
   }));
   app.append(sbCard);
@@ -611,6 +632,7 @@ function settings(){
 /* HOME & BRAIN NAV */
 function home(){
   currentRoom=null;brainView=null;
+  window.scrollTo(0,0);
   app.replaceChildren(el("h1","NaviOr"),el("p","","sub"));
   const b=el("div");b.id="body";
   [["illuminum:head"],["zalim:"],["records:"],["fin:","maison:"],["travel:legs"],["legal:ground"]].forEach(r=>{
@@ -627,15 +649,16 @@ function home(){
 
 function openBrain(sub){
   currentRoom="illuminum";brainView=sub;
+  window.scrollTo(0,0);
   if(!sub){
-    app.replaceChildren(el("button","← Back","",()=>history.back()),el("h1","Illuminum"),healthStrip());
+    app.replaceChildren(el("button","← Back","",()=>history.back()),el("h1","Illuminum"));
     const wrap=el("div","","brain-wrap"),grid=el("div","","brain-grid");
     const lobe=(id,title,cls)=>{const btn=el("button","",`lobe ${cls}`,()=>{history.pushState({room:"illuminum",sub:id},"");openBrain(id)});btn.append(el("b",title));return btn};
     grid.append(lobe("memoria","Memoria","top-l"),lobe("ignis","Ignis","top-r"),lobe("logos","Logos","bot-l"),lobe("forge","The Forge","bot-r"));
     wrap.append(grid,lobe("basal","Basal Ganglia","core"));
     app.append(wrap);return;
   }
-  app.replaceChildren(healthStrip());
+  app.replaceChildren();
   if(sub==="memoria")viewMemoria();
   else if(sub==="ignis")viewIgnis();
   else if(sub==="logos")viewLogos();
@@ -644,9 +667,26 @@ function openBrain(sub){
   app.append(el("button","BACK","stack-btn",()=>history.back()));
 }
 
-/* MEMORIA (with inline Control AI routing) */
+/* MEMORIA (all collapsed by default, includes Mission + Focus) */
 function viewMemoria(){
   app.append(el("h2","MEMORIA"));
+
+  const dGoals=el("details");dGoals.append(el("summary","MISSION & FOCUS ▾"));
+  const mi=el("textarea");mi.rows=2;mi.value=B.mission||"";mi.placeholder="Mission (broad, rarely changes)";
+  const gi=el("input");gi.value=S.illuminum.goal||"";gi.placeholder="Focus (optional, this week)";
+  const pi=el("input");pi.value=S.illuminum.pulse||"";pi.placeholder="Now";
+  dGoals.append(
+    el("small","Mission (broad, rarely changes)","muted"),mi,
+    el("small","Focus (optional, this week)","muted"),gi,
+    el("small","Now","muted"),pi,
+    el("button","Save","gold",async()=>{
+      B.mission=mi.value.trim();saveBrain();
+      S.illuminum.goal=gi.value.trim();S.illuminum.pulse=pi.value.trim();
+      await syncRoom("illuminum");
+      logStatus("Updated Mission & Focus");
+    })
+  );
+
   const dRules=el("details");dRules.append(el("summary","RULES ▾"));
   B.rules.forEach((r,i)=>{const row=el("div","","tools");row.append(el("span",r),el("button","×","small-btn",()=>{B.rules.splice(i,1);saveBrain();openBrain("memoria")}));dRules.append(row)});
   const ri=el("input");ri.placeholder="New rule";
@@ -680,12 +720,7 @@ function viewMemoria(){
     dSkills.append(row);
   });
 
-  const dGoals=el("details");dGoals.append(el("summary","GOALS ▾"));
-  const gi=el("input");gi.value=S.illuminum.goal||"";gi.placeholder="Goal";
-  const pi=el("input");pi.value=S.illuminum.pulse||"";pi.placeholder="Now";
-  dGoals.append(gi,pi,el("button","Save","gold",async()=>{S.illuminum.goal=gi.value.trim();S.illuminum.pulse=pi.value.trim();await syncRoom("illuminum")}));
-
-  const dAI=el("details");dAI.open=true;dAI.append(el("summary","CONTROL AI ▾"));
+  const dAI=el("details");dAI.append(el("summary","CONTROL AI ▾"));
   const controls=STATIONS.map(role=>{
     const row=el("div","","tools");
     row.append(el("b",role.toUpperCase()));
@@ -703,47 +738,54 @@ function viewMemoria(){
         set(`navior-station-prov-${c.role}`,c.sel.value);
         set(`navior-station-model-${c.role}`,c.mod.value.trim());
       });
-      logStatus("Updated inline Control AI routing");
+      logStatus("Updated Control AI routing");
       openBrain("memoria");
     }),
     el("button","API Keys & Patches → Settings","stack-btn",()=>settings())
   );
 
-  app.append(dRules,dBrand,dWins,dSkills,dGoals,dAI);
+  app.append(dGoals,dRules,dBrand,dWins,dSkills,dAI);
 }
 
-/* IGNIS (Generate Task + Generate Ideas + Send to Basal) */
+/* IGNIS (Focus vs Explore modes + Delete generated tasks/ideas) */
 function viewIgnis(){
   app.append(el("h2","IGNIS"));
   const br=el("select");Object.keys(L).forEach(k=>{const o=el("option","Branch: "+L[k][0]);o.value=k;br.append(o)});
+
+  const modeRow=el("div","","mode-row");
+  const focusBtn=el("button","Focus",ignisMode==="focus"?"gold":"",()=>{ignisMode="focus";openBrain("ignis")});
+  const exploreBtn=el("button","Explore",ignisMode==="explore"?"gold":"",()=>{ignisMode="explore";openBrain("ignis")});
+  modeRow.append(focusBtn,exploreBtn);
+  const modeHint=el("small",ignisMode==="focus"?"Focus: ideas that serve this week's focus goal.":"Explore: wild ideas from Mission alone, ignoring weekly focus.","muted");
+
   const inp=el("textarea");inp.rows=4;inp.placeholder="Type task or raw idea";
   const out=el("div");
 
-  const sendToBasal=async(text,btn)=>{
+  const sendToBasal=async(text,btn,mode)=>{
     btn.disabled=true;btn.textContent="Judging...";
     const brKey=br.value;
-    const t={id:uid(),branch:brKey,text:`[${brKey}] ${text}`,state:"suggest",result:"",repairs:0,pipeline:{},trace:[]};
+    const t={id:uid(),branch:brKey,mode,text:`[${brKey}] ${text}`,state:"suggest",result:"",repairs:0,pipeline:{},trace:[]};
     S.illuminum.tasks.push(t);
     try{
       const sk=matchingSkills(text,brKey);
       let curText=text,gate=null;
       for(let attempt=0;attempt<=2;attempt++){
-        gate=await judgeWithBasal("Ignis→Logos",brKey,curText,sk);
+        gate=await judgeWithBasal("Ignis→Logos",brKey,curText,sk,mode);
         if(gate.verdict==="pass"||gate.verdict==="block")break;
         if(gate.verdict==="fix"&&attempt<2){
-          const fx=await callAIWithMeta(brKey,[CORE,skillsPrompt(sk)].join("\n\n"),`${memoriaCtx(brKey)}\nImprove this task based on Basal's note: ${gate.fixes||gate.reasons.join("; ")}\nTask: ${curText}\nReturn ONLY the improved task under 30 words.`,0.3,"repair",300);
+          const fx=await callAIWithMeta(brKey,[CORE,skillsPrompt(sk)].join("\n\n"),`${memoriaCtx(brKey,mode)}\nImprove this task based on Basal's note: ${gate.fixes||gate.reasons.join("; ")}\nTask: ${curText}\nReturn ONLY the improved task under 30 words.`,0.3,"repair",300);
           curText=fx.text;t.text=`[${brKey}] ${curText}`;t.repairs=attempt+1;
         }
       }
       t.verdict=gate.verdict==="fix"?"block":gate.verdict;
       t.basalNote=gate;
       if(t.verdict==="pass"){
-        t.state="todo";logStatus(`Basal 🟢 Pass → Auto-starting Logos: ${t.text}`);
+        t.state="todo";logStatus(`Basal Pass (${mode}) → Logos`);
         await upsertTask("illuminum",t);
         openBrain("logos");
         runLogosPipeline(t);
       }else{
-        t.state="suggest";logStatus(`Basal 🔴 Block (waiting for you): ${t.text}`);
+        t.state="suggest";logStatus(`Basal Block (${mode}) — waiting`);
         await upsertTask("illuminum",t);
         openBrain("basal");
       }
@@ -760,9 +802,13 @@ function viewIgnis(){
     try{
       const sk=matchingSkills(idea,br.value);
       const sys=[CORE,skillsPrompt(sk),toolSpecsText()].filter(Boolean).join("\n\n");
-      const r=await callAI("illuminum",sys,`${memoriaCtx(br.value)}\nIdea: ${idea}\nTurn this into 1 concrete task under 25 words.`,0.4,"ignis",400);
-      out.append(resultBox(r));
-      const b=el("button","Send","gold",()=>sendToBasal(r,b));out.append(b);
+      const r=await callAI("illuminum",sys,`${memoriaCtx(br.value,ignisMode)}\nIdea: ${idea}\nTurn this into 1 concrete task under 25 words.`,0.4,"ignis",400);
+      const card=el("div","","card");
+      card.append(el("p",r));
+      const row=el("div","","tools");
+      const b=el("button","Send","gold",()=>sendToBasal(r,b,ignisMode));
+      const del=el("button","Delete","btn-danger small-btn",()=>card.remove());
+      row.append(b,del);card.append(row);out.append(card);
     }catch(e){out.append(resultBox(e.message))}
     genBtn.disabled=false;
   });
@@ -772,16 +818,21 @@ function viewIgnis(){
     ideasBtn.disabled=true;out.replaceChildren();
     try{
       const sk=matchingSkills(seed,br.value);
-      const sys=[CORE,skillsPrompt(sk),"Return ONLY a JSON array of 3 distinct, grounded concept strings under 22 words each. No fake stats or prices."].join("\n\n");
-      const r=await callAI("illuminum",sys,`${memoriaCtx(br.value)}\nSeed: ${seed}`,0.65,"ignis",500);
+      const sys=[CORE,skillsPrompt(sk),"Follow Memoria rules strictly. Return ONLY a JSON array of 3 distinct, grounded concept strings under 22 words each. No fake stats or prices."].join("\n\n");
+      const r=await callAI("illuminum",sys,`${memoriaCtx(br.value,ignisMode)}\nSeed: ${seed}`,ignisMode==="explore"?0.8:0.55,"ignis",500);
       const arr=JSON.parse(r.slice(r.indexOf("["),r.lastIndexOf("]")+1));
       const s=room(br.value);
       arr.forEach(idea=>{
         s.ideas.unshift(idea);
         const card=el("div","","card");
         card.append(el("p",idea));
-        const sendB=el("button","Send to Basal","gold",()=>sendToBasal(idea,sendB));
-        card.append(sendB);
+        const row=el("div","","tools");
+        const sendB=el("button","Send to Basal","gold",()=>sendToBasal(idea,sendB,ignisMode));
+        const delB=el("button","Delete","btn-danger small-btn",()=>{
+          s.ideas=s.ideas.filter(x=>x!==idea);saveLocal();card.remove();
+        });
+        row.append(sendB,delB);
+        card.append(row);
         out.append(card);
       });
       saveLocal();
@@ -789,10 +840,10 @@ function viewIgnis(){
     ideasBtn.disabled=false;
   });
 
-  app.append(br,inp,genBtn,ideasBtn,out);
+  app.append(br,modeRow,modeHint,inp,genBtn,ideasBtn,out);
 }
 
-/* LOGOS */
+/* LOGOS (Claude-style clean dot timeline) */
 function viewLogos(){
   app.append(el("h2","LOGOS"));
   const queue=S.illuminum.tasks.filter(t=>t.state==="todo"||t.state==="working");
@@ -806,7 +857,7 @@ function viewLogos(){
   });
   processAll.disabled=!queue.length||[...runningJobs].length>0;
 
-  const clearWorked=el("button","Clear Worked Tasks ("+workedCount+")","",async()=>{
+  const clearWorked=el("button","Clear Worked ("+workedCount+")","",async()=>{
     const worked=S.illuminum.tasks.filter(t=>t.state==="done"||t.state==="approved_ready");
     for(const t of worked)await removeTaskEverywhere(t.id);
     logStatus(`Cleared ${worked.length} worked task(s)`);
@@ -816,7 +867,7 @@ function viewLogos(){
   bar.append(processAll,clearWorked);
   app.append(bar);
 
-  const reg=el("details");reg.open=true;reg.append(el("summary","TOOLS (ADD & RUN) ▾"));
+  const reg=el("details");reg.append(el("summary","TOOLS (ADD & RUN) ▾"));
   const tn=el("input");tn.placeholder="Tool name (e.g. Fetch JSON)";
   const tk=el("select");TOOL_KINDS.forEach(([v,lbl])=>{const o=el("option",lbl);o.value=v;tk.append(o)});
   const ts=el("input");ts.placeholder="URL for http_get, or default spec/notes";
@@ -863,8 +914,25 @@ function viewLogos(){
     run.disabled=isRunning;
     row.append(el("br"),run);st.append(row);
   });
-  st.append(resultBox((B.statusLog||["Idle"]).join("\n")));
-  app.append(reg,st);
+
+  // Claude-style clean vertical dot timeline
+  const tlCard=el("div","","card");
+  tlCard.append(el("b","SUMMARY"));
+  const logs=(B.statusLog&&B.statusLog.length)?B.statusLog:["Idle"];
+  const tl=el("div","","timeline");
+  logs.slice(0,5).forEach(line=>{
+    const {time,short,kind}=shortLogSummary(line);
+    const item=el("div","",`tl-item ${kind}`);
+    item.append(el("span",short));
+    if(time)item.append(el("span",time,"tl-time"));
+    tl.append(item);
+  });
+  tlCard.append(tl);
+  const fullLog=el("details");
+  fullLog.append(el("summary","Full Log ▾"),resultBox(logs.join("\n")));
+  tlCard.append(fullLog);
+
+  app.append(reg,st,tlCard);
 }
 
 /* THE FORGE */
@@ -947,7 +1015,7 @@ function viewForge(){
     }
     btnRow.append(el("button","Delete","btn-danger",async()=>{
       await removeTaskEverywhere(t.id);
-      logStatus(`Deleted Forge item: ${t.text}`);
+      logStatus(`Deleted Forge item`);
       openBrain("forge");
     }));
     card.append(btnRow,sbBox);
@@ -1001,6 +1069,7 @@ function viewBasal(){
 /* BRANCH ROOMS */
 function open(k){
   currentRoom=k;brainView=null;
+  window.scrollTo(0,0);
   if(k==="settings")return settings();
   if(k==="illuminum")return openBrain(null);
   const s=S[k],redo=()=>{saveLocal();if(currentRoom===k)open(k)};
